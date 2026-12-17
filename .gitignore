@@ -1,0 +1,19 @@
+target/
+.idea/
+*.iml
+.env
+.env.*
+!.env.example
+*.dpapi
+*.log
+*.class
+
+# Local database and machine-specific files
+Stop Smart Home Database.bat
+local/
+*.key
+*.pem
+*.p12
+*.jks
+*.dump
+*.bak

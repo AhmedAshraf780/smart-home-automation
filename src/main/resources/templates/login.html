@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Smart Home Login</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="auth panel">
+      <h1>Smart Home</h1>
+      <p>Sign in to your household dashboard</p>
+      <p class="error" th:if="${error}" th:text="${error}"></p>
+      <form action="/login" method="post" class="stack">
+        <input name="email" type="email" placeholder="Email" required /><input
+          name="password"
+          type="password"
+          placeholder="Password"
+          required
+        /><button>Sign in</button>
+      </form>
+      <hr />
+      <h3>First time here?</h3>
+      <p class="muted">
+        The first registered account becomes OWNER. Later self-registrations
+        become GUEST.
+      </p>
+      <form action="/register" method="post" class="stack">
+        <input name="name" placeholder="Full name" required /><input
+          name="email"
+          type="email"
+          placeholder="Email"
+          required
+        /><input
+          name="password"
+          type="password"
+          minlength="6"
+          placeholder="Password (min 6 characters)"
+          required
+        /><button class="secondary">Create account</button>
+      </form>
+    </main>
+  </body>
+</html>
