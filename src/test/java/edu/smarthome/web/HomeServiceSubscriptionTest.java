@@ -11,11 +11,19 @@ class HomeServiceSubscriptionTest {
   void matchingSubscriptionTargetsItsOwner() {
     JdbcTemplate db = mock(JdbcTemplate.class);
     HomeService service = new HomeService(db);
-    when(db.queryForList("SELECT * FROM monitoring_subscriptions WHERE enabled=true AND upper(reading_type)=?", "TEMPERATURE"))
-        .thenReturn(List.of(Map.of("name", "Heat", "threshold", 30.0, "comparison", "GT", "severity", "WARNING", "user_id", 10L)));
+    when(db.queryForObject("SELECT household_id FROM smart_devices WHERE id=?", Long.class, 5L))
+        .thenReturn(4L);
+    when(db.queryForList(
+        "SELECT ms.* FROM monitoring_subscriptions ms " +
+            "JOIN app_users u ON u.id=ms.user_id " +
+            "JOIN smart_devices d ON d.id=? AND d.household_id=u.household_id " +
+            "WHERE ms.enabled=true AND upper(ms.reading_type)=?",
+        5L, "TEMPERATURE"))
+        .thenReturn(List.of(Map.of("name", "Heat", "threshold", 30.0, "comparison", "GT",
+            "severity", "WARNING", "user_id", 10L)));
     service.addReading(5L, "TEMPERATURE", 32.0);
     verify(db).update("INSERT INTO alerts(message,severity,user_id,household_id) VALUES (?,?,?,?)",
-        "Monitor Heat: TEMPERATURE = 32.0 (threshold GT 30.0)", "WARNING", 10L, null);
+        "Monitor Heat: TEMPERATURE = 32.0 (threshold GT 30.0)", "WARNING", 10L, 4L);
   }
 
   @Test

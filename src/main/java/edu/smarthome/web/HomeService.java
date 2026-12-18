@@ -268,6 +268,16 @@ public class HomeService {
     );
   }
 
+  @Transactional
+  public void deleteDevice(long id) {
+    String deviceId = String.valueOf(id);
+    db.update("UPDATE automation_rules SET enabled=false WHERE condition_text IN (?, ?, ?, ?)",
+        "DEVICE_ON=" + deviceId, "DEVICE_OFF=" + deviceId,
+        "DEVICE_ONLINE=" + deviceId, "DEVICE_OFFLINE=" + deviceId);
+    db.update("DELETE FROM sensor_readings WHERE device_id=?", id);
+    db.update("DELETE FROM smart_devices WHERE id=?", id);
+  }
+
   private SimulatedDevice vendorDevice(Map<String, Object> row) {
     return VendorFactories.forVendor((String) row.get("vendor"))
         .create((String) row.get("name"), (String) row.get("type"));
@@ -584,9 +594,12 @@ public class HomeService {
           boolean greater = c.startsWith("TEMP_GT=");
           double threshold = Double.parseDouble(c.substring(8));
           Double value = db.queryForObject(
-            "SELECT reading_value FROM sensor_readings WHERE upper(reading_type)='TEMPERATURE' " +
-              "ORDER BY recorded_at DESC LIMIT 1",
-            Double.class
+            "SELECT sr.reading_value FROM sensor_readings sr " +
+              "JOIN smart_devices d ON d.id=sr.device_id " +
+              "WHERE upper(sr.reading_type)='TEMPERATURE' AND d.household_id=? " +
+              "ORDER BY sr.recorded_at DESC LIMIT 1",
+            Double.class,
+            rule.get("household_id")
           );
           match =
             value != null && (greater ? value > threshold : value < threshold);
@@ -625,8 +638,17 @@ public class HomeService {
       type.toUpperCase(),
       value
     );
+    Long householdId = device == 0 ? null : db.queryForObject(
+      "SELECT household_id FROM smart_devices WHERE id=?",
+      Long.class,
+      device
+    );
     List<Map<String, Object>> subs = db.queryForList(
-      "SELECT * FROM monitoring_subscriptions WHERE enabled=true AND upper(reading_type)=?",
+      "SELECT ms.* FROM monitoring_subscriptions ms " +
+        "JOIN app_users u ON u.id=ms.user_id " +
+        "JOIN smart_devices d ON d.id=? AND d.household_id=u.household_id " +
+        "WHERE ms.enabled=true AND upper(ms.reading_type)=?",
+      device,
       type.toUpperCase()
     );
     for (Map<String, Object> s : subs) {
@@ -649,12 +671,13 @@ public class HomeService {
             threshold +
             ")",
           (String) s.get("severity"),
-          s.get("user_id") == null ? null : ((Number) s.get("user_id")).longValue()
+          s.get("user_id") == null ? null : ((Number) s.get("user_id")).longValue(),
+          householdId
         );
       }
     }
     if ("TEMPERATURE".equalsIgnoreCase(type) && value > 35) {
-      addAlert("High temperature reading: " + value, "WARNING");
+      addAlert("High temperature reading: " + value, "WARNING", null, householdId);
     }
   }
 

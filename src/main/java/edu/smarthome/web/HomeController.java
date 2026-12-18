@@ -189,6 +189,14 @@ public class HomeController {
     return "redirect:/";
   }
 
+  @PostMapping("/devices/{id}/delete")
+  public String deleteDevice(@PathVariable long id, HttpSession s) {
+    if (canManage(s) && service.canAccessDevice(userId(s), id)) {
+      service.deleteDevice(id);
+    }
+    return "redirect:/";
+  }
+
   @PostMapping("/devices/{id}/toggle")
   public String toggle(@PathVariable long id, HttpSession s) {
     if (canControlDevice(s, id)) service.toggleDevice(id);

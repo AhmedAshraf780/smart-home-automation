@@ -92,8 +92,8 @@ class PostgresIntegrationTest {
       )
     );
 
-    service.createGroup("IT Child Group", roomId);
-    service.createGroup("IT Parent Group", roomId);
+    service.createGroup("IT Child Group", roomId, householdId);
+    service.createGroup("IT Parent Group", roomId, householdId);
     long childGroup = db.queryForObject(
       "SELECT id FROM device_groups WHERE name='IT Child Group' ORDER BY id DESC LIMIT 1",
       Long.class
@@ -242,8 +242,8 @@ class PostgresIntegrationTest {
     assertFalse(allowed.contains(outsideDevice));
     assertFalse(service.canAccessDevice(guestId, outsideDevice));
 
-    service.createGroup("IT A Group", roomA);
-    service.createGroup("IT B Group", roomB);
+    service.createGroup("IT A Group", roomA, householdA);
+    service.createGroup("IT B Group", roomB, householdB);
     long groupA = db.queryForObject("SELECT id FROM device_groups WHERE name='IT A Group'", Long.class);
     long groupB = db.queryForObject("SELECT id FROM device_groups WHERE name='IT B Group'", Long.class);
     assertThrows(IllegalArgumentException.class, () -> service.addGroupToGroup(groupA, groupB));

@@ -208,6 +208,14 @@
                   th:text="${d.is_online}?'Set offline':'Set online'"
                 ></button>
               </form>
+              <form
+                th:action="@{'/devices/'+${d.id}+'/delete'}"
+                method="post"
+                th:if="${role!='GUEST'}"
+                onsubmit="return confirm('Are you sure you want to delete this device?')"
+              >
+                <button type="submit">Delete</button>
+              </form>
             </td>
           </tr>
         </table>
@@ -244,7 +252,7 @@
               ></option></select
             ><button>Add device</button>
           </form>
-          <form action="/groups/nest" method="post">
+          <form action="/groups/nest" method="post" th:if="${role!='GUEST'}">
             <h3>Nest groups (use group IDs)</h3>
             <input
               name="parentGroupId"
