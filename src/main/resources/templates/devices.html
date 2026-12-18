@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head th:replace="~{fragments/layout :: head('Rooms & Devices')}"></head>
+  <body>
+    <div th:replace="~{fragments/layout :: navbar('devices')}"></div>
+
+    <main>
+      <div class="page-header">
+        <div>
+          <h1>Rooms &amp; Smart Devices</h1>
+          <p class="subtitle">
+            Organize rooms and control multi-vendor simulated devices (Abstract Factory, Adapter, Composite, and Command patterns).
+          </p>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Rooms</h2>
+          <span class="muted">Room-wide ON uses the Composite pattern (RoomGroup &rarr; DeviceLeaf).</span>
+        </div>
+        <form action="/rooms" method="post" th:if="${role!='GUEST'}" class="inline-bar-form">
+          <input name="name" placeholder="Room name (e.g. Living Room)" required />
+          <input name="floor" placeholder="Floor (e.g. Ground Floor)" required />
+          <select name="householdId" required>
+            <option value="" disabled selected>Select household</option>
+            <option
+              th:each="h : ${households}"
+              th:value="${h.id}"
+              th:text="${h.name}"
+            ></option>
+          </select>
+          <button>Add Room</button>
+        </form>
+        <p class="empty-state" th:if="${#lists.isEmpty(rooms)}">
+          No rooms available yet.
+        </p>
+        <div class="chips" th:if="${!#lists.isEmpty(rooms)}">
+          <div class="chip" th:each="r : ${rooms}">
+            <div class="chip-meta">
+              <strong th:text="${r.name}"></strong>
+              <span class="muted" th:text="${r.floor_name + ' · ' + (r.household_name ?: '')}"></span>
+            </div>
+            <form
+              th:action="@{'/rooms/' + ${r.id} + '/on'}"
+              method="post"
+              th:if="${role!='GUEST'}"
+            >
+              <button class="btn-sm">Turn Room ON</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Smart Devices</h2>
+          <span class="muted">Vendor A and Vendor B devices are created via Abstract Factory and unified through Adapter.</span>
+        </div>
+        <form action="/devices" method="post" th:if="${role!='GUEST'}" class="inline-bar-form">
+          <input name="name" placeholder="Device name (e.g. Living Light)" required />
+          <select name="type">
+            <option>LIGHT</option>
+            <option>THERMOSTAT</option>
+            <option>PLUG</option>
+            <option>SENSOR</option>
+          </select>
+          <select name="vendor">
+            <option>Vendor A</option>
+            <option>Vendor B</option>
+          </select>
+          <select name="roomId">
+            <option value="0">No room</option>
+            <option
+              th:each="r : ${rooms}"
+              th:value="${r.id}"
+              th:text="${r.name}"
+            ></option>
+          </select>
+          <select name="householdId" required>
+            <option value="" disabled selected>Select household</option>
+            <option
+              th:each="h : ${households}"
+              th:value="${h.id}"
+              th:text="${h.name}"
+            ></option>
+          </select>
+          <button>Add Device</button>
+        </form>
+
+        <p class="empty-state" th:if="${#lists.isEmpty(devices)}">
+          No devices found. Add your first smart device above.
+        </p>
+
+        <table th:if="${!#lists.isEmpty(devices)}">
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Type</th>
+              <th>Vendor</th>
+              <th>Room</th>
+              <th>State</th>
+              <th>Power</th>
+              <th>Settings</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="d : ${devices}">
+              <td><strong th:text="${d.name}"></strong></td>
+              <td><span class="badge neutral" th:text="${d.type}"></span></td>
+              <td th:text="${d.vendor}"></td>
+              <td th:text="${d.room_name ?: 'Unassigned'}"></td>
+              <td>
+                <span
+                  class="badge"
+                  th:classappend="${d.is_on} ? 'status-on' : 'status-off'"
+                  th:text="${d.is_on} ? 'ON' : 'OFF'"
+                ></span>
+                <span
+                  class="badge"
+                  th:classappend="${d.is_online} ? 'status-online' : 'status-offline'"
+                  th:text="${d.is_online} ? 'ONLINE' : 'OFFLINE'"
+                ></span>
+              </td>
+              <td th:text="${#numbers.formatDecimal(d.power_watts ?: 0, 1, 0) + ' W'}"></td>
+              <td class="device-settings">
+                <div th:if="${d.type=='LIGHT'}">
+                  <span class="setting-val" th:text="${d.brightness + '%'}"></span>
+                  <form
+                    th:if="${d.is_online and (role!='GUEST' or allowedGuestDevices.contains(d.id))}"
+                    th:action="@{'/devices/' + ${d.id} + '/brightness'}"
+                    method="post"
+                  >
+                    <input
+                      type="number"
+                      name="brightness"
+                      min="0"
+                      max="100"
+                      step="1"
+                      th:value="${d.brightness}"
+                      required
+                      aria-label="Brightness percent"
+                    />
+                    <button class="btn-sm">Save</button>
+                  </form>
+                </div>
+                <div th:if="${d.type=='THERMOSTAT'}">
+                  <span class="setting-val" th:text="${d.temperature + ' °C'}"></span>
+                  <form
+                    th:if="${d.is_online and (role!='GUEST' or allowedGuestDevices.contains(d.id))}"
+                    th:action="@{'/devices/' + ${d.id} + '/temperature'}"
+                    method="post"
+                  >
+                    <input
+                      type="number"
+                      name="temperature"
+                      min="16"
+                      max="30"
+                      step="0.5"
+                      th:value="${d.temperature}"
+                      required
+                      aria-label="Target temperature"
+                    />
+                    <button class="btn-sm">Save</button>
+                  </form>
+                </div>
+                <span class="muted" th:if="${d.type!='LIGHT' and d.type!='THERMOSTAT'}">—</span>
+              </td>
+              <td class="actions">
+                <div class="action-row">
+                  <form
+                    th:action="@{'/devices/' + ${d.id} + '/toggle'}"
+                    method="post"
+                    th:if="${role!='GUEST' or allowedGuestDevices.contains(d.id)}"
+                  >
+                    <button class="btn-sm">Toggle</button>
+                  </form>
+                  <form
+                    th:action="@{'/devices/' + ${d.id} + '/online'}"
+                    method="post"
+                    th:if="${role!='GUEST'}"
+                  >
+                    <input type="hidden" name="value" th:value="${!d.is_online}" />
+                    <input type="hidden" name="fault" value="Simulated device fault" />
+                    <button
+                      class="btn-sm secondary"
+                      th:text="${d.is_online} ? 'Set Offline' : 'Set Online'"
+                    ></button>
+                  </form>
+                  <form
+                    th:action="@{'/devices/' + ${d.id} + '/delete'}"
+                    method="post"
+                    th:if="${role!='GUEST'}"
+                    onsubmit="return confirm('Are you sure you want to delete this device?')"
+                  >
+                    <button type="submit" class="btn-sm danger">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <div th:replace="~{fragments/layout :: footer}"></div>
+    </main>
+  </body>
+</html>

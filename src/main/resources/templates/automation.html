@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head th:replace="~{fragments/layout :: head('Automation & Scheduling')}"></head>
+  <body>
+    <div th:replace="~{fragments/layout :: navbar('automation')}"></div>
+
+    <main>
+      <div class="page-header">
+        <div>
+          <h1>Automation &amp; Scheduling</h1>
+          <p class="subtitle">
+            Define event-driven and scheduled rules (Observer pattern). Time &amp; temperature checks run every 30s; device state events fire immediately.
+          </p>
+        </div>
+      </div>
+
+      <section class="panel" th:if="${role!='GUEST'}">
+        <h2>Create Automation Rule</h2>
+        <form action="/rules" method="post" class="inline-bar-form">
+          <input name="name" placeholder="Rule name (e.g. Sensor Offline Failsafe)" required />
+          <select name="householdId" required>
+            <option value="" disabled selected>Select household</option>
+            <option
+              th:each="h : ${households}"
+              th:value="${h.id}"
+              th:text="${h.name}"
+            ></option>
+          </select>
+          <select id="triggerType" aria-label="Trigger type">
+            <option value="ALWAYS">Always</option>
+            <option value="TIME">Daily Time</option>
+            <option value="TEMP_GT">Temperature greater than</option>
+            <option value="TEMP_LT">Temperature less than</option>
+            <option value="DEVICE">Device event</option>
+          </select>
+          <input id="ruleTime" type="time" value="23:00" hidden disabled />
+          <input id="ruleThreshold" type="number" step="any" value="30" hidden disabled />
+          <select id="ruleDevice" hidden disabled aria-label="Device">
+            <option th:each="d : ${devices}" th:value="${d.id}" th:text="${d.name}"></option>
+          </select>
+          <select id="ruleEvent" hidden disabled aria-label="Device event">
+            <option value="DEVICE_ON">Device turned ON</option>
+            <option value="DEVICE_OFF">Device turned OFF</option>
+            <option value="DEVICE_OFFLINE">Device went offline</option>
+            <option value="DEVICE_ONLINE">Device came online</option>
+          </select>
+          <input type="hidden" name="condition" id="ruleCondition" value="ALWAYS" />
+          <select name="action">
+            <option value="TURN_ON_ALL">Turn all ON</option>
+            <option value="TURN_OFF_ALL">Turn all OFF</option>
+            <option
+              th:each="sc : ${scenes}"
+              th:value="'SCENE:' + ${sc.id}"
+              th:text="'Run scene: ' + ${sc.name}"
+            ></option>
+            <option
+              th:each="g : ${groups}"
+              th:value="'GROUP_ON:' + ${g.id}"
+              th:text="'Turn group ON: ' + ${g.name}"
+            ></option>
+            <option
+              th:each="g : ${groups}"
+              th:value="'GROUP_OFF:' + ${g.id}"
+              th:text="'Turn group OFF: ' + ${g.name}"
+            ></option>
+          </select>
+          <button>Add Rule</button>
+        </form>
+      </section>
+
+      <section class="panel" th:if="${role!='GUEST'}">
+        <h2>Configured Rules</h2>
+        <p class="empty-state" th:if="${#lists.isEmpty(rules)}">
+          No automation rules configured yet.
+        </p>
+        <table th:if="${!#lists.isEmpty(rules)}">
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Condition</th>
+              <th>Action</th>
+              <th>Status</th>
+              <th>Controls</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="r : ${rules}">
+              <td><strong th:text="${r.name}"></strong></td>
+              <td><code th:text="${r.condition_text}"></code></td>
+              <td><code th:text="${r.action_text}"></code></td>
+              <td>
+                <span
+                  class="badge"
+                  th:classappend="${r.enabled} ? 'status-on' : 'status-off'"
+                  th:text="${r.enabled} ? 'Enabled' : 'Disabled'"
+                ></span>
+              </td>
+              <td>
+                <div class="action-row">
+                  <form th:action="@{'/rules/' + ${r.id} + '/enabled'}" method="post">
+                    <input type="hidden" name="enabled" th:value="${!r.enabled}" />
+                    <button
+                      class="btn-sm"
+                      th:classappend="${r.enabled} ? 'secondary' : ''"
+                      th:text="${r.enabled} ? 'Disable' : 'Enable'"
+                    ></button>
+                  </form>
+                  <form th:action="@{'/rules/' + ${r.id} + '/run'}" method="post">
+                    <button class="btn-sm" th:disabled="${!r.enabled}">Run Now</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel" th:if="${role!='GUEST'}">
+        <h2>Execution History</h2>
+        <p class="empty-state" th:if="${#lists.isEmpty(history)}">
+          No rule executions recorded yet.
+        </p>
+        <table th:if="${!#lists.isEmpty(history)}">
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Result</th>
+              <th>Details</th>
+              <th>Executed At</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="h : ${history}">
+              <td><strong th:text="${h.rule_name}"></strong></td>
+              <td><span class="badge status-on" th:text="${h.result}"></span></td>
+              <td th:text="${h.details}"></td>
+              <td class="muted" th:text="${h.executed_at}"></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel" th:if="${role=='GUEST'}">
+        <p class="empty-state">Automation rules are restricted to household owners and members.</p>
+      </section>
+
+      <div th:replace="~{fragments/layout :: footer}"></div>
+    </main>
+
+    <script>
+      const trigger = document.getElementById('triggerType');
+      if (trigger) {
+        const time = document.getElementById('ruleTime');
+        const threshold = document.getElementById('ruleThreshold');
+        const device = document.getElementById('ruleDevice');
+        const event = document.getElementById('ruleEvent');
+        const condition = document.getElementById('ruleCondition');
+
+        function setFieldVisibility(field, visible) {
+          field.hidden = !visible;
+          field.disabled = !visible;
+          field.required = visible;
+        }
+
+        function refreshTriggerOptions() {
+          const type = trigger.value;
+          setFieldVisibility(time, type === 'TIME');
+          setFieldVisibility(threshold, type === 'TEMP_GT' || type === 'TEMP_LT');
+          setFieldVisibility(device, type === 'DEVICE');
+          setFieldVisibility(event, type === 'DEVICE');
+        }
+
+        trigger.addEventListener('change', refreshTriggerOptions);
+        trigger.form.addEventListener('submit', function (e) {
+          const type = trigger.value;
+          if (type === 'TIME') {
+            condition.value = 'TIME=' + time.value;
+          } else if (type === 'TEMP_GT' || type === 'TEMP_LT') {
+            condition.value = type + '=' + threshold.value;
+          } else if (type === 'DEVICE') {
+            condition.value = event.value + '=' + device.value;
+            if (!device.value) e.preventDefault();
+          } else {
+            condition.value = 'ALWAYS';
+          }
+        });
+
+        refreshTriggerOptions();
+      }
+    </script>
+  </body>
+</html>

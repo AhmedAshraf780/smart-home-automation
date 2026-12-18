@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head th:replace="~{fragments/layout :: head('Groups & Scenes')}"></head>
+  <body>
+    <div th:replace="~{fragments/layout :: navbar('groups')}"></div>
+
+    <main>
+      <div class="page-header">
+        <div>
+          <h1>Groups &amp; Scenes</h1>
+          <p class="subtitle">
+            Build hierarchical nested device groups (Composite pattern) and multi-device scenes for one-click control.
+          </p>
+        </div>
+      </div>
+
+      <section class="panel" th:if="${role!='GUEST'}">
+        <div class="panel-head">
+          <h2>Device Groups</h2>
+          <span class="muted">Nested groups are traversed recursively via Composite (RoomGroup &rarr; DeviceLeaf).</span>
+        </div>
+
+        <div class="columns three-col">
+          <form action="/groups" method="post" class="card-form">
+            <h3>Create Device Group</h3>
+            <label class="field-label">Group Name
+              <input name="name" placeholder="e.g. Ground Floor Lights" required />
+            </label>
+            <label class="field-label">Room Scope
+              <select name="roomId">
+                <option value="0">All rooms</option>
+                <option
+                  th:each="r : ${rooms}"
+                  th:value="${r.id}"
+                  th:text="${r.name}"
+                ></option>
+              </select>
+            </label>
+            <label class="field-label">Household
+              <select name="householdId" required>
+                <option value="" disabled selected>Select household</option>
+                <option
+                  th:each="h : ${households}"
+                  th:value="${h.id}"
+                  th:text="${h.name}"
+                ></option>
+              </select>
+            </label>
+            <button>Create Group</button>
+          </form>
+
+          <form action="/groups/add" method="post" class="card-form">
+            <h3>Add Device to Group</h3>
+            <label class="field-label">Target Group
+              <select name="groupId" required>
+                <option
+                  th:each="g : ${groups}"
+                  th:value="${g.id}"
+                  th:text="${'#' + g.id + ' · ' + g.name}"
+                ></option>
+              </select>
+            </label>
+            <label class="field-label">Device
+              <select name="deviceId" required>
+                <option
+                  th:each="d : ${devices}"
+                  th:value="${d.id}"
+                  th:text="${d.name + ' (' + d.type + ')'}"
+                ></option>
+              </select>
+            </label>
+            <button th:disabled="${#lists.isEmpty(groups) or #lists.isEmpty(devices)}">Add Device</button>
+          </form>
+
+          <form action="/groups/nest" method="post" class="card-form">
+            <h3>Nest Child Group</h3>
+            <label class="field-label">Parent Group
+              <select name="parentGroupId" required>
+                <option
+                  th:each="g : ${groups}"
+                  th:value="${g.id}"
+                  th:text="${'#' + g.id + ' · ' + g.name}"
+                ></option>
+              </select>
+            </label>
+            <label class="field-label">Child Group
+              <select name="childGroupId" required>
+                <option
+                  th:each="g : ${groups}"
+                  th:value="${g.id}"
+                  th:text="${'#' + g.id + ' · ' + g.name}"
+                ></option>
+              </select>
+            </label>
+            <button th:disabled="${#lists.size(groups) < 2}">Nest Groups</button>
+          </form>
+        </div>
+
+        <p class="empty-state" th:if="${#lists.isEmpty(groups)}">
+          No device groups created yet.
+        </p>
+
+        <div class="chips" th:if="${!#lists.isEmpty(groups)}">
+          <div class="chip" th:each="g : ${groups}">
+            <div class="chip-meta">
+              <span class="badge neutral" th:text="'ID ' + ${g.id}"></span>
+              <strong th:text="${g.name}"></strong>
+              <span class="muted" th:text="${g.room_name ?: 'All rooms'}"></span>
+            </div>
+            <div class="chip-actions">
+              <form th:action="@{'/groups/' + ${g.id} + '/run'}" method="post">
+                <input type="hidden" name="on" value="true" />
+                <button class="btn-sm">Turn ON</button>
+              </form>
+              <form th:action="@{'/groups/' + ${g.id} + '/run'}" method="post">
+                <input type="hidden" name="on" value="false" />
+                <button class="btn-sm secondary">Turn OFF</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" th:if="${role!='GUEST'}">
+        <div class="panel-head">
+          <h2>Scenes</h2>
+          <span class="muted">Combine custom ON/OFF target states across multiple devices into one reusable preset.</span>
+        </div>
+
+        <div class="columns">
+          <form action="/scenes" method="post" class="card-form">
+            <h3>Create Scene</h3>
+            <label class="field-label">Scene Name
+              <input name="name" placeholder="e.g. Movie Night" required />
+            </label>
+            <label class="field-label">Description
+              <input name="description" placeholder="e.g. Turn living light ON and bedroom AC OFF" />
+            </label>
+            <label class="field-label">Household
+              <select name="householdId" required>
+                <option value="" disabled selected>Select household</option>
+                <option
+                  th:each="h : ${households}"
+                  th:value="${h.id}"
+                  th:text="${h.name}"
+                ></option>
+              </select>
+            </label>
+            <button>Create Scene</button>
+          </form>
+
+          <form action="/scenes/add" method="post" class="card-form">
+            <h3>Configure Scene Device</h3>
+            <label class="field-label">Scene
+              <select name="sceneId" required>
+                <option
+                  th:each="sc : ${scenes}"
+                  th:value="${sc.id}"
+                  th:text="${sc.name}"
+                ></option>
+              </select>
+            </label>
+            <label class="field-label">Device
+              <select name="deviceId" required>
+                <option
+                  th:each="d : ${devices}"
+                  th:value="${d.id}"
+                  th:text="${d.name}"
+                ></option>
+              </select>
+            </label>
+            <label class="field-label">Target Power State
+              <select name="on">
+                <option value="true">Turn ON</option>
+                <option value="false">Turn OFF</option>
+              </select>
+            </label>
+            <button th:disabled="${#lists.isEmpty(scenes) or #lists.isEmpty(devices)}">Save Scene Action</button>
+          </form>
+        </div>
+
+        <p class="empty-state" th:if="${#lists.isEmpty(scenes)}">
+          No scenes created yet.
+        </p>
+
+        <div class="chips" th:if="${!#lists.isEmpty(scenes)}">
+          <div class="chip" th:each="sc : ${scenes}">
+            <div class="chip-meta">
+              <strong th:text="${sc.name}"></strong>
+              <span class="muted" th:text="${sc.description ?: 'Custom device preset'}"></span>
+            </div>
+            <form th:action="@{'/scenes/' + ${sc.id} + '/run'}" method="post">
+              <button class="btn-sm">Run Scene</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" th:if="${role=='GUEST'}">
+        <p class="empty-state">Group and scene controls are restricted to household owners and members.</p>
+      </section>
+
+      <div th:replace="~{fragments/layout :: footer}"></div>
+    </main>
+  </body>
+</html>

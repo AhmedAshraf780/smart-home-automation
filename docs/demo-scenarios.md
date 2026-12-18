@@ -12,6 +12,7 @@ These are manual demonstration instructions for the running application, with ex
 
 | Pattern | Steps in the UI | Expected result / evidence |
 |---|---|---|
+| Singleton (Bonus) | Open Overview (`/`), note the **Hub Instance ID** and counters; toggle a device on `/devices` and apply `ECO` on `/energy`, then return to `/` | The exact same `SmartHomeHub.getInstance()` ID persists across requests while `Commands Executed`, `Events Processed`, and `Last Energy Policy` update in the shared hub instance. |
 | Abstract Factory | Add a Vendor A light and a Vendor B light | Devices appear with respective vendor labels. Show factory methods in code and the distinct adapters created. |
 | Adapter | Toggle each vendor's light; save brightness 65%; set Vendor B AC target to 23.5°C | Both vendors expose the same UI; settings persist. Show Vendor B Celsius/Fahrenheit conversion and adapter test. |
 | Composite | Place two devices in one room and click its room ON action | Online devices turn ON together. Show RoomGroup children and DeviceLeaf delegation. |
@@ -31,4 +32,4 @@ These are manual demonstration instructions for the running application, with ex
 
 ## Focused automated verification
 
-`DesignPatternsTest`, `HomeControllerTest`, `HomeServiceDeviceEventTest`, `HomeServiceSubscriptionTest`, `HomeServiceEnergyPolicyTest`, `CsrfProtectionFilterTest`, and `HomeServiceRegistrationTest` were run together successfully (42 tests, zero failures/errors). This covers selected pattern and controller/service behavior; it does not replace browser or PostgreSQL integration testing.
+All 9 test classes (`DesignPatternsTest`, `HomeControllerTest`, `HomeServiceCompositeTest`, `HomeServiceDeviceEventTest`, `HomeServiceSubscriptionTest`, `HomeServiceEnergyPolicyTest`, `HomeServiceRegistrationTest`, `CsrfProtectionFilterTest`, and `PostgresIntegrationTest`) pass together (**50 tests, 0 failures, 0 errors**). See [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) for the full deliverable matrix, UML diagram, bonus pattern justification, and runnable scenarios.

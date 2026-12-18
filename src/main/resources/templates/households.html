@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head th:replace="~{fragments/layout :: head('Households & Users')}"></head>
+  <body>
+    <div th:replace="~{fragments/layout :: navbar('households')}"></div>
+
+    <main>
+      <div class="page-header">
+        <div>
+          <h1>Households &amp; Users</h1>
+          <p class="subtitle">
+            Manage household tenant boundaries, member accounts, and fine-grained guest room/device permissions.
+          </p>
+        </div>
+      </div>
+
+      <section class="panel" th:if="${role=='OWNER'}">
+        <h2>Administration</h2>
+        <div class="columns">
+          <form action="/households" method="post" class="card-form">
+            <h3>Add Household</h3>
+            <label class="field-label">Household Name
+              <input name="name" placeholder="e.g. Elm Street Residence" required />
+            </label>
+            <label class="field-label">Address
+              <input name="address" placeholder="e.g. 42 Elm Street" required />
+            </label>
+            <button>Add Household</button>
+          </form>
+
+          <form action="/users" method="post" class="card-form">
+            <h3>Create or Add User</h3>
+            <p class="muted">
+              Enter an existing unassigned guest email to add that account, or provide name &amp; password to create a new account.
+            </p>
+            <label class="field-label">Full Name (new account)
+              <input name="name" placeholder="e.g. Alex Rivera" />
+            </label>
+            <label class="field-label">Email
+              <input name="email" type="email" placeholder="alex@home.local" required />
+            </label>
+            <label class="field-label">Password (new account)
+              <input name="password" type="password" minlength="6" placeholder="Min 6 characters (leave blank for existing guest)" />
+            </label>
+            <div class="inline-fields">
+              <label class="field-label">Role
+                <select name="role" id="newUserRole">
+                  <option>OWNER</option>
+                  <option>MEMBER</option>
+                  <option>GUEST</option>
+                </select>
+              </label>
+              <label class="field-label">Household
+                <select name="householdId" id="newUserHousehold" required>
+                  <option value="" disabled selected>Select household</option>
+                  <option
+                    th:each="h : ${households}"
+                    th:value="${h.id}"
+                    th:text="${h.name}"
+                  ></option>
+                </select>
+              </label>
+            </div>
+            <div id="guestDevices" class="guest-box" hidden>
+              <h4>Allowed Rooms (grants all devices in selected rooms)</h4>
+              <label
+                th:each="r : ${rooms}"
+                th:attr="data-household=${r.household_id}"
+                class="guest-room"
+              >
+                <input type="checkbox" name="allowedRoomIds" th:value="${r.id}" />
+                <span th:text="${r.name + ' — ' + r.household_name}"></span>
+              </label>
+              <h4>Allowed Individual Devices</h4>
+              <label
+                th:each="d : ${devices}"
+                th:attr="data-household=${d.household_id}"
+                class="guest-device"
+              >
+                <input type="checkbox" name="allowedDeviceIds" th:value="${d.id}" />
+                <span th:text="${d.name + ' — ' + (d.room_name ?: 'Unassigned')}"></span>
+              </label>
+            </div>
+            <button>Save User</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Registered Households</h2>
+        <p class="empty-state" th:if="${#lists.isEmpty(households)}">
+          No households found. Add a household above to begin setting up rooms and devices.
+        </p>
+        <div class="card-grid" th:if="${!#lists.isEmpty(households)}">
+          <article class="info-card" th:each="h : ${households}">
+            <span class="card-eyebrow" th:text="'Household #' + ${h.id}"></span>
+            <h3 th:text="${h.name}"></h3>
+            <p class="muted" th:text="${h.address}"></p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Household Users</h2>
+        <p class="empty-state" th:if="${#lists.isEmpty(users)}">
+          No users assigned to your households yet.
+        </p>
+        <table th:if="${!#lists.isEmpty(users)}">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Household</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="u : ${users}">
+              <td><strong th:text="${u.name}"></strong></td>
+              <td th:text="${u.email}"></td>
+              <td>
+                <span
+                  class="badge"
+                  th:classappend="'role-' + ${#strings.toLowerCase(u.role)}"
+                  th:text="${u.role}"
+                ></span>
+              </td>
+              <td th:text="${u.household_name ?: 'Unassigned'}"></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="role-legend">
+          <span><strong>OWNER:</strong> Full household, user, and system administration.</span>
+          <span><strong>MEMBER:</strong> Manage rooms, devices, groups, scenes, rules, and energy policies.</span>
+          <span><strong>GUEST:</strong> Control explicitly granted rooms/devices, submit readings, and acknowledge alerts.</span>
+        </div>
+      </section>
+
+      <div th:replace="~{fragments/layout :: footer}"></div>
+    </main>
+
+    <script>
+      const role = document.getElementById('newUserRole');
+      if (role) {
+        const household = role.form.querySelector('[name="householdId"]');
+        const guestOptions = document.getElementById('guestDevices');
+
+        function refreshGuestOptions() {
+          const isGuest = role.value === 'GUEST';
+          guestOptions.hidden = !isGuest;
+          guestOptions.querySelectorAll('.guest-device, .guest-room').forEach(label => {
+            const allowed = isGuest && label.dataset.household === household.value;
+            const checkbox = label.querySelector('input');
+            label.hidden = !allowed;
+            checkbox.disabled = !allowed;
+            if (!allowed) checkbox.checked = false;
+          });
+        }
+
+        role.addEventListener('change', refreshGuestOptions);
+        household.addEventListener('change', refreshGuestOptions);
+        refreshGuestOptions();
+      }
+    </script>
+  </body>
+</html>

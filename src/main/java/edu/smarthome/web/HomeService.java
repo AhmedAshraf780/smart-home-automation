@@ -8,12 +8,12 @@ import edu.smarthome.patterns.chain.InfoHandler;
 import edu.smarthome.patterns.chain.WarningHandler;
 import edu.smarthome.patterns.command.DevicePowerOnCommand;
 import edu.smarthome.patterns.command.DevicePowerOffCommand;
-import edu.smarthome.patterns.command.Invoker;
 import edu.smarthome.patterns.common.SimulatedDevice;
 import edu.smarthome.patterns.composite.DeviceLeaf;
 import edu.smarthome.patterns.composite.RoomGroup;
 import edu.smarthome.patterns.observer.EventSource;
 import edu.smarthome.patterns.observer.Listener;
+import edu.smarthome.patterns.singleton.SmartHomeHub;
 import edu.smarthome.patterns.strategy.EnergyContext;
 import edu.smarthome.patterns.strategy.EnergyOperations;
 import edu.smarthome.patterns.strategy.EnergyPolicies;
@@ -40,13 +40,16 @@ public class HomeService {
   private final EventSource events = new EventSource();
   private final EventSource deviceEvents = new EventSource();
   private final ThreadLocal<Set<Long>> activeEventRules = ThreadLocal.withInitial(HashSet::new);
+  private final SmartHomeHub hub = SmartHomeHub.getInstance();
   private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
   public HomeService(JdbcTemplate db) {
     this.db = db;
     deviceEvents.subscribe(this::evaluateDeviceEvent);
-    events.subscribe((event, householdId) ->
-        addAlert(event, "INFO", null, householdId));
+    events.subscribe((event, householdId) -> {
+      hub.recordEvent(event);
+      addAlert(event, "INFO", null, householdId);
+    });
   }
 
   public List<Long> accessibleHouseholds(long userId) {
@@ -265,12 +268,7 @@ public class HomeService {
       throw new IllegalArgumentException("Unsupported device type");
     }
     SimulatedDevice d = VendorFactories.forVendor(vendor).create(n, t);
-    double watts = switch (t) {
-      case "LIGHT" -> 10;
-      case "THERMOSTAT" -> 80;
-      case "PLUG" -> 50;
-      default -> 0;
-    };
+    double watts = hub.ratedPowerWatts(t);
     if (householdId <= 0) throw new IllegalArgumentException("Select a household");
     if (room > 0) {
       Integer validRoom = db.queryForObject(
@@ -547,13 +545,7 @@ public class HomeService {
     Map<String, Object> row = db.queryForMap("SELECT * FROM smart_devices WHERE id=?", id);
     if (!Boolean.TRUE.equals(row.get("is_online")) || Boolean.valueOf(on).equals(row.get("is_on"))) return;
     SimulatedDevice device = vendorDevice(row);
-    Invoker invoker = new Invoker();
-    if (on) {
-      invoker.setCommand(new DevicePowerOnCommand(device));
-    } else {
-      invoker.setCommand(new DevicePowerOffCommand(device));
-    }
-    invoker.executeCommand();
+    hub.executeCommand(on ? new DevicePowerOnCommand(device) : new DevicePowerOffCommand(device));
     int changed = db.update("UPDATE smart_devices SET is_on=? WHERE id=? AND is_online=true AND is_on<>?",
         device.isOn(), id, on);
     if (changed > 0) {
@@ -934,6 +926,7 @@ public class HomeService {
       "INSERT INTO energy_records(policy,total_kwh,saved_kwh,household_id) VALUES (?,?,?,?)",
       selected.name(), total, saved, householdId
     );
+    hub.recordPolicyChange(selected.name());
   }
 
   private double currentKwh() {

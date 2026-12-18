@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head th:replace="~{fragments/layout :: head('Energy Management')}"></head>
+  <body>
+    <div th:replace="~{fragments/layout :: navbar('energy')}"></div>
+
+    <main>
+      <div class="page-header">
+        <div>
+          <h1>Energy Management</h1>
+          <p class="subtitle">
+            Switch between COMFORT, ECO, and AWAY strategies (Strategy pattern: EnergyContext + EnergyPolicy) and track projected 24-hour energy savings.
+          </p>
+        </div>
+      </div>
+
+      <section class="kpi-row energy-kpis" th:if="${role!='GUEST'}">
+        <div class="kpi-box card">
+          <span class="kpi-label">Baseline (Full Power)</span>
+          <strong th:text="${#numbers.formatDecimal(stats.baselineKwh ?: 0, 1, 2) + ' kWh/day'}">0.00 kWh/day</strong>
+          <small class="muted">All online devices at 100% rated power</small>
+        </div>
+        <div class="kpi-box card">
+          <span class="kpi-label">Current Estimated Use</span>
+          <strong th:text="${#numbers.formatDecimal(stats.todayKwh ?: 0, 1, 2) + ' kWh/day'}">0.00 kWh/day</strong>
+          <small class="muted">Projected 24h usage for active ON devices</small>
+        </div>
+        <div class="kpi-box card highlight">
+          <span class="kpi-label">Estimated Daily Savings</span>
+          <strong th:text="${#numbers.formatDecimal(stats.savedKwh ?: 0, 1, 2) + ' kWh/day'}">0.00 kWh/day</strong>
+          <small class="muted">Baseline minus current estimated consumption</small>
+        </div>
+      </section>
+
+      <section class="panel" th:if="${role!='GUEST'}">
+        <div class="panel-head">
+          <h2>Select Energy Strategy</h2>
+          <span class="muted">Applies only to the selected household.</span>
+        </div>
+        <form action="/energy" method="post" class="energy-strategy-form">
+          <div class="inline-bar-form household-picker">
+            <label class="field-label">Target Household
+              <select name="householdId" required>
+                <option value="" disabled th:selected="${#lists.isEmpty(households)}">Select household</option>
+                <option
+                  th:each="h, iter : ${households}"
+                  th:value="${h.id}"
+                  th:text="${h.name}"
+                  th:selected="${iter.index == 0}"
+                ></option>
+              </select>
+            </label>
+          </div>
+
+          <div class="policy-grid">
+            <div class="policy-card">
+              <span class="badge role-member">100% Power</span>
+              <h3>COMFORT</h3>
+              <p class="muted">
+                Restores full normal power ratings across all devices (Light 10 W, Plug 50 W, Thermostat 80 W).
+              </p>
+              <button type="submit" name="policy" value="COMFORT">Apply COMFORT</button>
+            </div>
+
+            <div class="policy-card">
+              <span class="badge status-on">75% Power</span>
+              <h3>ECO</h3>
+              <p class="muted">
+                Reduces modeled device power consumption to 75% (e.g., Thermostat 80 W &rarr; 60 W) while keeping devices running.
+              </p>
+              <button type="submit" name="policy" value="ECO">Apply ECO</button>
+            </div>
+
+            <div class="policy-card">
+              <span class="badge sev-warning">Lights &amp; Plugs OFF</span>
+              <h3>AWAY</h3>
+              <p class="muted">
+                Switches all online lights and smart plugs OFF while keeping remaining active devices (like thermostats) at normal power.
+              </p>
+              <button type="submit" name="policy" value="AWAY" class="secondary">Apply AWAY</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <div class="dashboard-grid" th:if="${role!='GUEST'}">
+        <section class="panel">
+          <h2>Daily Energy Reports</h2>
+          <p class="muted">Latest policy estimate per household per day (24-hour projection, not metered usage).</p>
+          <p class="empty-state" th:if="${#lists.isEmpty(energy)}">
+            Apply an energy policy above to record today's estimate.
+          </p>
+          <table th:if="${!#lists.isEmpty(energy)}">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Policy</th>
+                <th>Use (kWh/day)</th>
+                <th>Saved (kWh/day)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="e : ${energy}">
+                <td th:text="${e.day}"></td>
+                <td><span class="badge neutral" th:text="${e.policy}"></span></td>
+                <td th:text="${#numbers.formatDecimal(e.total_kwh, 1, 2)}"></td>
+                <td><strong class="text-success" th:text="${#numbers.formatDecimal(e.saved_kwh, 1, 2)}"></strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="panel">
+          <h2>Live Device Power Breakdown</h2>
+          <p class="muted">Watch individual device wattage update immediately when switching strategies.</p>
+          <p class="empty-state" th:if="${#lists.isEmpty(devices)}">
+            No devices available.
+          </p>
+          <table th:if="${!#lists.isEmpty(devices)}">
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>Type</th>
+                <th>State</th>
+                <th>Modeled Power</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="d : ${devices}">
+                <td><strong th:text="${d.name}"></strong></td>
+                <td th:text="${d.type}"></td>
+                <td>
+                  <span
+                    class="badge"
+                    th:classappend="${d.is_on} ? 'status-on' : 'status-off'"
+                    th:text="${d.is_on} ? 'ON' : 'OFF'"
+                  ></span>
+                </td>
+                <td>
+                  <strong th:text="${#numbers.formatDecimal(d.power_watts ?: 0, 1, 1) + ' W'}"></strong>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      <section class="panel" th:if="${role=='GUEST'}">
+        <p class="empty-state">Energy policy management is restricted to household owners and members.</p>
+      </section>
+
+      <div th:replace="~{fragments/layout :: footer}"></div>
+    </main>
+  </body>
+</html>

@@ -245,4 +245,52 @@ class HomeControllerTest {
         .andExpect(model().attribute("error", "Too many attempts. Please try again in a few minutes."));
     verify(service, times(5)).login("locked@example.invalid", "wrong");
   }
+
+  @Test
+  void allSectionPagesRequireLogin() throws Exception {
+    for (String path : java.util.List.of(
+        "/households", "/devices", "/groups", "/automation", "/monitoring", "/energy")) {
+      mvc.perform(get(path))
+          .andExpect(status().is3xxRedirection())
+          .andExpect(redirectedUrl("/login"));
+    }
+  }
+
+  @Test
+  void signedInOwnerCanRenderEverySectionPage() throws Exception {
+    MockHttpSession s = new MockHttpSession();
+    s.setAttribute("userId", 1L);
+    s.setAttribute("userName", "Alice");
+    s.setAttribute("role", "OWNER");
+    s.setAttribute(CsrfProtectionFilter.TOKEN_ATTRIBUTE, "test-csrf-token");
+    when(service.dashboard(1L)).thenReturn(Map.of(
+        "households", 1, "app_users", 2, "rooms", 2,
+        "smart_devices", 3, "online", 3,
+        "baselineKwh", 2.4, "todayKwh", 1.8, "savedKwh", 0.6));
+    when(service.userActiveAlerts(1L)).thenReturn(1);
+    when(service.householdIdsForSql(1L)).thenReturn("1");
+    when(service.rows(anyString())).thenReturn(java.util.List.of());
+    when(service.userAlerts(1L)).thenReturn(java.util.List.of());
+    when(service.userSubscriptions(1L)).thenReturn(java.util.List.of());
+    when(service.dailyEnergyReports(1L)).thenReturn(java.util.List.of());
+
+    mvc.perform(get("/").session(s)).andExpect(status().isOk()).andExpect(view().name("index"));
+    mvc.perform(get("/households").session(s)).andExpect(status().isOk()).andExpect(view().name("households"));
+    mvc.perform(get("/devices").session(s)).andExpect(status().isOk()).andExpect(view().name("devices"));
+    mvc.perform(get("/groups").session(s)).andExpect(status().isOk()).andExpect(view().name("groups"));
+    mvc.perform(get("/automation").session(s)).andExpect(status().isOk()).andExpect(view().name("automation"));
+    mvc.perform(get("/monitoring").session(s)).andExpect(status().isOk()).andExpect(view().name("monitoring"));
+    mvc.perform(get("/energy").session(s)).andExpect(status().isOk()).andExpect(view().name("energy"));
+  }
+
+  @Test
+  void ackRejectsExternalReturnToUrl() throws Exception {
+    MockHttpSession s = new MockHttpSession();
+    s.setAttribute("userId", 9L);
+    s.setAttribute("role", "GUEST");
+    mvc.perform(post("/alerts/12/ack").session(s).param("returnTo", "https://evil.example"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/monitoring"));
+    verify(service).acknowledgeAlert(12L, 9L);
+  }
 }

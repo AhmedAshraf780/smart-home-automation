@@ -4,52 +4,66 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="csrf-token" th:content="${csrfToken}" />
-    <title>Smart Home Login</title>
-    <link rel="stylesheet" href="/style.css" />
+    <title>Sign In · Smart Home</title>
+    <link rel="stylesheet" href="/style.css?v=3" />
   </head>
-  <body>
-    <main class="auth panel">
-      <h1>Smart Home</h1>
-      <p>Sign in to your household dashboard</p>
+  <body class="auth-body">
+    <main class="auth-shell">
+      <div class="auth-brand">
+        <span class="brand-mark large" aria-hidden="true">SH</span>
+        <h1>Smart Home</h1>
+        <p class="subtitle">Automation &amp; Energy Management System</p>
+      </div>
+
+      <p class="flash" th:if="${flash}" th:text="${flash}"></p>
       <p class="error" th:if="${error}" th:text="${error}"></p>
-      <form action="/login" method="post" class="stack">
-        <input name="email" type="email" placeholder="Email" required /><input
-          name="password"
-          type="password"
-          placeholder="Password"
-          required
-        /><button>Sign in</button>
-      </form>
-      <hr />
-      <h3>First time here?</h3>
-      <p class="muted">
-        The first registered account becomes OWNER. Later self-registrations
-        become unassigned GUEST accounts until an OWNER adds them to a household.
-      </p>
-      <form action="/register" method="post" class="stack">
-        <input name="name" placeholder="Full name" required /><input
-          name="email"
-          type="email"
-          placeholder="Email"
-          required
-        /><input
-          name="password"
-          type="password"
-          minlength="6"
-          placeholder="Password (min 6 characters)"
-          required
-        /><button class="secondary">Create account</button>
-      </form>
+
+      <div class="auth-grid">
+        <section class="panel">
+          <h2>Sign In</h2>
+          <p class="muted">Access your household dashboard and devices.</p>
+          <form action="/login" method="post" class="stack">
+            <label class="field-label">Email
+              <input name="email" type="email" placeholder="you@home.local" required />
+            </label>
+            <label class="field-label">Password
+              <input name="password" type="password" placeholder="Enter your password" required />
+            </label>
+            <button>Sign In</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <h2>Create Account</h2>
+          <p class="muted">
+            The first registered account becomes <strong>OWNER</strong>. Subsequent self-registrations become unassigned <strong>GUEST</strong> accounts until an OWNER adds them to a household.
+          </p>
+          <form action="/register" method="post" class="stack">
+            <label class="field-label">Full Name
+              <input name="name" placeholder="Full name" required />
+            </label>
+            <label class="field-label">Email
+              <input name="email" type="email" placeholder="you@home.local" required />
+            </label>
+            <label class="field-label">Password
+              <input name="password" type="password" minlength="6" placeholder="Minimum 6 characters" required />
+            </label>
+            <button class="secondary">Create Account</button>
+          </form>
+        </section>
+      </div>
     </main>
     <script>
-      const token = document.querySelector('meta[name="csrf-token"]').content;
-      document.querySelectorAll('form[method="post"]').forEach(form => {
-        const field = document.createElement('input');
-        field.type = 'hidden';
-        field.name = '_csrf';
-        field.value = token;
-        form.appendChild(field);
-      });
+      const tokenMeta = document.querySelector('meta[name="csrf-token"]');
+      if (tokenMeta && tokenMeta.content) {
+        document.querySelectorAll('form[method="post"]').forEach(form => {
+          const field = document.createElement('input');
+          field.type = 'hidden';
+          field.name = '_csrf';
+          field.value = tokenMeta.content;
+          form.appendChild(field);
+        });
+      }
     </script>
   </body>
 </html>

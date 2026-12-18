@@ -23,10 +23,11 @@ The SQL schema uses additive changes and does not delete existing data.
 - Manual sensor readings, user-specific threshold subscriptions, private and public alerts, urgency routing and acknowledgement. Unacknowledged warnings older than five minutes are escalated.
 - COMFORT, ECO and AWAY energy strategies; household-scoped 24-hour estimates and daily totals/savings. When an owner manages multiple households, the daily report sums each household's latest estimate for that day.
 
-## Seven GoF patterns
+## Eight GoF patterns (7 required + 1 bonus)
 
 | Pattern | Category | Key participants |
 |---|---|---|
+| Singleton *(Bonus)* | Creational | SmartHomeHub (thread-safe double-checked locking) |
 | Abstract Factory | Creational | DeviceFactory, VendorAFactory, VendorBFactory, VendorFactories |
 | Adapter | Structural | SimulatedDevice, DeviceAdapter, VendorPowerDevice, VendorBAdapter, VendorBDevice |
 | Composite | Structural | HomeComponent, DeviceLeaf, RoomGroup |
@@ -35,7 +36,7 @@ The SQL schema uses additive changes and does not delete existing data.
 | Strategy | Behavioral | EnergyPolicy, EnergyContext, ComfortPolicy, EcoPolicy, AwayPolicy, EnergyPolicies |
 | Chain of Responsibility | Behavioral | Handler, Alert, CriticalHandler, WarningHandler, InfoHandler |
 
-See [UML and pattern matrix](docs/class-diagram.md) and [runnable scenarios](docs/demo-scenarios.md).
+See [full project documentation](docs/PROJECT_DOCUMENTATION.md), [UML and pattern matrix](docs/class-diagram.md), [runnable scenarios](docs/demo-scenarios.md), and [Excalidraw pattern diagrams](docs/diagrams/).
 
 ## Verification
 

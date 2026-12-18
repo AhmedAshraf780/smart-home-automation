@@ -1,685 +1,257 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="csrf-token" th:content="${csrfToken}" />
-    <title>Smart Home</title>
-    <link rel="stylesheet" href="/style.css" />
-  </head>
+  <head th:replace="~{fragments/layout :: head('Overview')}"></head>
   <body>
-    <header>
-      <div>
-        <h1>Smart Home</h1>
-        <p>Automation & Energy Management</p>
-      </div>
-      <div class="userbox">
-        <span th:text="${userName}"></span> · <b th:text="${role}"></b> ·
-        <form action="/logout" method="post" style="display:inline">
-          <button type="submit" class="secondary">Logout</button>
-        </form>
-      </div>
-    </header>
+    <div th:replace="~{fragments/layout :: navbar('dashboard')}"></div>
+
     <main>
+      <div class="page-header">
+        <div>
+          <h1>Dashboard Overview</h1>
+          <p class="subtitle">
+            Real-time snapshot of your households, connected devices, alerts, and daily energy estimates.
+          </p>
+        </div>
+        <div class="header-actions" th:if="${role!='GUEST'}">
+          <a href="/devices" class="btn">Manage Devices</a>
+          <a href="/energy" class="btn btn-outline">Energy Policies</a>
+        </div>
+      </div>
+
+      <div class="notice-banner" th:if="${role=='OWNER' and #lists.isEmpty(households)}">
+        <div>
+          <strong>Get started:</strong> Create your first household before adding rooms, devices, or users.
+        </div>
+        <a href="/households" class="btn">Create Household</a>
+      </div>
+
       <section class="stats">
-        <article><b th:text="${stats.households}">0</b>Homes</article>
-        <article><b th:text="${stats.app_users}">0</b>Users</article>
-        <article><b th:text="${stats.rooms}">0</b>Rooms</article>
-        <article><b th:text="${stats.smart_devices}">0</b>Devices</article>
-        <article><b th:text="${stats.online}">0</b>Online</article>
-        <article><b th:text="${stats.activeAlerts}">0</b>New alerts</article>
-      </section>
-      <section class="panel">
-        <h2>1. Households & Users</h2>
-        <div class="columns">
-          <form action="/households" method="post" th:if="${role=='OWNER'}">
-            <h3>Add household</h3>
-            <input name="name" placeholder="Household name" required /><input
-              name="address"
-              placeholder="Address"
-              required
-            /><button>Add household</button>
-          </form>
-          <form action="/users" method="post" th:if="${role=='OWNER'}">
-            <h3>Create or add user</h3>
-            <p class="muted">Enter an existing unassigned guest email to add that account, or provide a password to create a new account.</p>
-            <input name="name" placeholder="Full name (for a new account)" /><input
-              name="email"
-              type="email"
-              placeholder="Email"
-              required
-            /><input
-              name="password"
-              type="password"
-              minlength="6"
-              placeholder="Password (only for a new account)"
-            /><select name="role" id="newUserRole">
-              <option>OWNER</option>
-              <option>MEMBER</option>
-              <option>GUEST</option></select
-            ><select name="householdId" id="newUserHousehold" required>
-              <option value="0" disabled selected>Select household</option>
-              <option
-                th:each="h : ${households}"
-                th:value="${h.id}"
-                th:text="${h.name}"
-              ></option></select
-            >
-            <div id="guestDevices" hidden>
-              <h4>Allowed rooms</h4>
-              <label th:each="r : ${rooms}" th:attr="data-household=${r.household_id}" class="guest-room">
-                <input type="checkbox" name="allowedRoomIds" th:value="${r.id}" />
-                <span th:text="${r.name + ' - ' + r.household_name}"></span>
-              </label>
-              <h4>Allowed individual devices</h4>
-              <label th:each="d : ${devices}" th:attr="data-household=${d.household_id}" class="guest-device">
-                <input type="checkbox" name="allowedDeviceIds" th:value="${d.id}" />
-                <span th:text="${d.name + ' - ' + d.room_name}"></span>
-              </label>
-            </div>
-            <button>Create user</button>
-          </form>
-        </div>
-        <table>
-          <tr>
-            <th>User</th>
-            <th>Email</th>
-            <th>Role</th>
-            <th>Household</th>
-          </tr>
-          <tr th:each="u : ${users}">
-            <td th:text="${u.name}"></td>
-            <td th:text="${u.email}"></td>
-            <td th:text="${u.role}"></td>
-            <td th:text="${u.household_name}"></td>
-          </tr>
-        </table>
-        <p class="muted">
-          OWNER: full management · MEMBER: device and home control · GUEST: control assigned devices, view and acknowledge alerts.
-        </p>
-      </section>
-      <section class="panel">
-        <h2>2. Rooms</h2>
-        <form action="/rooms" method="post" th:if="${role!='GUEST'}">
-          <input name="name" placeholder="Room name" required /><input
-            name="floor"
-            placeholder="Floor"
-            required
-          /><select name="householdId" required>
-            <option value="0" disabled selected>Select household</option>
-            <option
-              th:each="h : ${households}"
-              th:value="${h.id}"
-              th:text="${h.name}"
-            ></option></select
-          ><button>Add room</button>
-        </form>
-        <div class="chips">
-          <div class="chip" th:each="r : ${rooms}">
-            <b th:text="${r.name}"></b><span th:text="${r.floor_name}"></span>
-            <form
-              th:action="@{'/rooms/'+${r.id}+'/on'}"
-              method="post"
-              th:if="${role!='GUEST'}"
-            >
-              <button>Turn room on</button>
-            </form>
-          </div>
-        </div>
-      </section>
-      <section class="panel">
-        <h2>3. Smart Devices</h2>
-        <form action="/devices" method="post" th:if="${role!='GUEST'}">
-          <input name="name" placeholder="Device name" required /><select
-            name="type"
+        <a href="/households" class="stat-card">
+          <span class="stat-label">Households</span>
+          <b th:text="${stats.households ?: 0}">0</b>
+        </a>
+        <a href="/households" class="stat-card">
+          <span class="stat-label">Users</span>
+          <b th:text="${stats.app_users ?: 0}">0</b>
+        </a>
+        <a href="/devices" class="stat-card">
+          <span class="stat-label">Rooms</span>
+          <b th:text="${stats.rooms ?: 0}">0</b>
+        </a>
+        <a href="/devices" class="stat-card">
+          <span class="stat-label">Devices</span>
+          <b th:text="${stats.smart_devices ?: 0}">0</b>
+        </a>
+        <a href="/devices" class="stat-card">
+          <span class="stat-label">Online</span>
+          <b class="text-success" th:text="${stats.online ?: 0}">0</b>
+        </a>
+        <a href="/monitoring" class="stat-card">
+          <span class="stat-label">Active Alerts</span>
+          <b
+            th:classappend="${(stats.activeAlerts ?: 0) > 0} ? 'text-danger' : ''"
+            th:text="${stats.activeAlerts ?: 0}"
+            >0</b
           >
-            <option>LIGHT</option>
-            <option>THERMOSTAT</option>
-            <option>PLUG</option>
-            <option>SENSOR</option></select
-          ><select name="vendor">
-            <option>Vendor A</option>
-            <option>Vendor B</option></select
-          ><select name="roomId">
-            <option value="0">No room</option>
-            <option
-              th:each="r : ${rooms}"
-              th:value="${r.id}"
-              th:text="${r.name}"
-            ></option></select
-          ><select name="householdId" required>
-            <option value="" disabled selected>Select household</option>
-            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
-          </select><button>Add device</button>
-        </form>
-        <table>
-          <tr>
-            <th>Device</th>
-            <th>Type</th>
-            <th>Vendor</th>
-            <th>Room</th>
-            <th>Status</th>
-            <th>Online</th>
-            <th>Settings</th>
-            <th>Actions</th>
-          </tr>
-          <tr th:each="d : ${devices}">
-            <td th:text="${d.name}"></td>
-            <td th:text="${d.type}"></td>
-            <td th:text="${d.vendor}"></td>
-            <td th:text="${d.room_name}"></td>
-            <td th:text="${d.is_on}?'ON':'OFF'"></td>
-            <td th:text="${d.is_online}?'ONLINE':'OFFLINE'"></td>
-            <td class="device-settings">
-              <div th:if="${d.type=='LIGHT'}">
-                <span th:text="${d.brightness + '%'}"></span>
-                <form th:if="${d.is_online and (role!='GUEST' or allowedGuestDevices.contains(d.id))}"
-                      th:action="@{'/devices/'+${d.id}+'/brightness'}" method="post">
-                  <input type="number" name="brightness" min="0" max="100" step="1" th:value="${d.brightness}" required aria-label="Brightness percent"/>
-                  <button>Save</button>
-                </form>
-              </div>
-              <div th:if="${d.type=='THERMOSTAT'}">
-                <span th:text="${d.temperature + ' °C'}"></span>
-                <form th:if="${d.is_online and (role!='GUEST' or allowedGuestDevices.contains(d.id))}"
-                      th:action="@{'/devices/'+${d.id}+'/temperature'}" method="post">
-                  <input type="number" name="temperature" min="16" max="30" step="0.5" th:value="${d.temperature}" required aria-label="Target temperature"/>
-                  <button>Save</button>
-                </form>
-              </div>
-              <span th:if="${d.type!='LIGHT' and d.type!='THERMOSTAT'}">—</span>
-            </td>
-            <td class="actions">
-              <form
-                th:action="@{'/devices/'+${d.id}+'/toggle'}"
-                method="post"
-                th:if="${role!='GUEST' or allowedGuestDevices.contains(d.id)}"
-              >
-                <button>Toggle</button>
-              </form>
-              <form
-                th:action="@{'/devices/'+${d.id}+'/online'}"
-                method="post"
-                th:if="${role!='GUEST'}"
-              >
-                <input
-                  type="hidden"
-                  name="value"
-                  th:value="${!d.is_online}"
-                /><input
-                  type="hidden"
-                  name="fault"
-                  value="Simulated device fault"
-                /><button
-                  th:text="${d.is_online}?'Set offline':'Set online'"
-                ></button>
-              </form>
-              <form
-                th:action="@{'/devices/'+${d.id}+'/delete'}"
-                method="post"
-                th:if="${role!='GUEST'}"
-                onsubmit="return confirm('Are you sure you want to delete this device?')"
-              >
-                <button type="submit">Delete</button>
-              </form>
-            </td>
-          </tr>
-        </table>
+        </a>
       </section>
-      <section class="panel" th:if="${role!='GUEST'}">
-        <h2>4. Groups & Scenes</h2>
-        <div class="columns">
-          <form action="/groups" method="post" th:if="${role!='GUEST'}">
-            <h3>Create device group</h3>
-            <input name="name" placeholder="Group name" required /><select
-              name="roomId"
-            >
-              <option value="0">All rooms</option>
-              <option
-                th:each="r : ${rooms}"
-                th:value="${r.id}"
-                th:text="${r.name}"
-              ></option></select
-            ><select name="householdId" required>
-              <option value="" disabled selected>Select household</option>
-              <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
-            </select><button>Create group</button>
-          </form>
-          <form action="/groups/add" method="post" th:if="${role!='GUEST'}">
-            <h3>Add device to group</h3>
-            <select name="groupId">
-              <option
-                th:each="g : ${groups}"
-                th:value="${g.id}"
-                th:text="${g.name}"
-              ></option></select
-            ><select name="deviceId">
-              <option
-                th:each="d : ${devices}"
-                th:value="${d.id}"
-                th:text="${d.name}"
-              ></option></select
-            ><button>Add device</button>
-          </form>
-          <form action="/groups/nest" method="post" th:if="${role!='GUEST'}">
-            <h3>Nest groups (use group IDs)</h3>
-            <input
-              name="parentGroupId"
-              type="number"
-              min="1"
-              placeholder="Parent group ID"
-              required
-            /><input
-              name="childGroupId"
-              type="number"
-              min="1"
-              placeholder="Child group ID"
-              required
-            /><button>Put group inside group</button>
-          </form>
-          <form action="/scenes" method="post" th:if="${role!='GUEST'}">
-            <h3>Create scene</h3>
-            <input name="name" placeholder="Scene name" required /><input
-              name="description"
-              placeholder="Description"
-            /><select name="householdId" required>
-              <option value="" disabled selected>Select household</option>
-              <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
-            </select><button>Create scene</button>
-          </form>
-          <form action="/scenes/add" method="post" th:if="${role!='GUEST'}">
-            <h3>Configure scene device</h3>
-            <select name="sceneId">
-              <option
-                th:each="sc : ${scenes}"
-                th:value="${sc.id}"
-                th:text="${sc.name}"
-              ></option></select
-            ><select name="deviceId">
-              <option
-                th:each="d : ${devices}"
-                th:value="${d.id}"
-                th:text="${d.name}"
-              ></option></select
-            ><select name="on">
-              <option value="true">Turn ON</option>
-              <option value="false">Turn OFF</option></select
-            ><button>Save scene action</button>
-          </form>
-        </div>
-        <div class="chips">
-          <div class="chip" th:each="g : ${groups}">
-            <small>ID <span th:text="${g.id}"></span></small
-            ><b th:text="${g.name}"></b><span th:text="${g.room_name}"></span>
-            <form
-              th:action="@{'/groups/'+${g.id}+'/run'}"
-              method="post"
-              th:if="${role!='GUEST'}"
-            >
-              <input type="hidden" name="on" value="true" /><button>
-                Turn ON
-              </button>
-            </form>
-            <form
-              th:action="@{'/groups/'+${g.id}+'/run'}"
-              method="post"
-              th:if="${role!='GUEST'}"
-            >
-              <input type="hidden" name="on" value="false" /><button>
-                Turn OFF
-              </button>
-            </form>
+
+      <section class="panel energy-strip">
+        <div class="panel-head">
+          <div>
+            <h2>Energy Snapshot</h2>
+            <p class="muted">Projected 24-hour energy usage based on active online devices.</p>
           </div>
+          <a href="/energy" class="text-link">Open Energy Management &rarr;</a>
         </div>
-        <div class="chips">
-          <div class="chip" th:each="sc : ${scenes}">
-            <b th:text="${sc.name}"></b
-            ><span th:text="${sc.description}"></span>
-            <form
-              th:action="@{'/scenes/'+${sc.id}+'/run'}"
-              method="post"
-              th:if="${role!='GUEST'}"
+        <div class="kpi-row">
+          <div class="kpi-box">
+            <span class="kpi-label">Baseline</span>
+            <strong
+              th:text="${#numbers.formatDecimal(stats.baselineKwh ?: 0, 1, 2) + ' kWh/day'}"
+              >0.00 kWh/day</strong
             >
-              <button>Run scene</button>
-            </form>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-label">Estimated Use</span>
+            <strong
+              th:text="${#numbers.formatDecimal(stats.todayKwh ?: 0, 1, 2) + ' kWh/day'}"
+              >0.00 kWh/day</strong
+            >
+          </div>
+          <div class="kpi-box highlight">
+            <span class="kpi-label">Estimated Savings</span>
+            <strong
+              th:text="${#numbers.formatDecimal(stats.savedKwh ?: 0, 1, 2) + ' kWh/day'}"
+              >0.00 kWh/day</strong
+            >
           </div>
         </div>
       </section>
-      <section class="panel" th:if="${role!='GUEST'}">
-        <h2>5. Automation & Scheduling</h2>
-        <p class="muted">
-          Time and temperature rules are checked every 30 seconds. Device events run immediately.
-        </p>
-        <form action="/rules" method="post" th:if="${role!='GUEST'}">
-          <input name="name" placeholder="Rule name" required />
-          <select name="householdId" required>
-            <option value="" disabled selected>Select household</option>
-            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
-          </select>
-          <select id="triggerType" aria-label="Trigger type">
-            <option value="ALWAYS">Always</option>
-            <option value="TIME">Time</option>
-            <option value="TEMP_GT">Temperature greater than</option>
-            <option value="TEMP_LT">Temperature less than</option>
-            <option value="DEVICE">Device event</option>
-          </select>
-          <input id="ruleTime" type="time" value="23:00" hidden disabled />
-          <input id="ruleThreshold" type="number" step="any" value="30" hidden disabled />
-          <select id="ruleDevice" hidden disabled aria-label="Device">
-            <option th:each="d : ${devices}" th:value="${d.id}" th:text="${d.name}"></option>
-          </select>
-          <select id="ruleEvent" hidden disabled aria-label="Device event">
-            <option value="DEVICE_ON">Device turned ON</option>
-            <option value="DEVICE_OFF">Device turned OFF</option>
-            <option value="DEVICE_OFFLINE">Device went offline</option>
-            <option value="DEVICE_ONLINE">Device came online</option>
-          </select>
-          <input type="hidden" name="condition" id="ruleCondition" value="ALWAYS" /><select name="action">
-            <option value="TURN_ON_ALL">Turn all on</option>
-            <option value="TURN_OFF_ALL">Turn all off</option>
-            <option
-              th:each="sc : ${scenes}"
-              th:value="'SCENE:'+ ${sc.id}"
-              th:text="'Run scene: '+${sc.name}"
-            ></option>
-            <option
-              th:each="g : ${groups}"
-              th:value="'GROUP_ON:'+ ${g.id}"
-              th:text="'Turn group on: '+${g.name}"
-            ></option>
-            <option th:each="g : ${groups}" th:value="'GROUP_OFF:'+ ${g.id}" th:text="'Turn group off: '+${g.name}"></option></select
-          ><button>Add rule</button>
-        </form>
-        <table>
-          <tr>
-            <th>Rule</th>
-            <th>Condition</th>
-            <th>Action</th>
-            <th>Status</th>
-            <th>Manual</th>
-          </tr>
-          <tr th:each="r : ${rules}">
-            <td th:text="${r.name}"></td>
-            <td th:text="${r.condition_text}"></td>
-            <td th:text="${r.action_text}"></td>
-            <td>
-              <span th:text="${r.enabled} ? 'Enabled' : 'Disabled'"></span>
-              <form th:action="@{'/rules/'+${r.id}+'/enabled'}" method="post" th:if="${role!='GUEST'}">
-                <input type="hidden" name="enabled" th:value="${!r.enabled}" />
-                <button th:text="${r.enabled} ? 'Disable' : 'Enable'" th:classappend="${r.enabled} ? 'secondary' : ''"></button>
-              </form>
-            </td>
-            <td>
-              <form
-                th:action="@{'/rules/'+${r.id}+'/run'}"
-                method="post"
-                th:if="${role!='GUEST'}"
-              >
-                <button th:disabled="${!r.enabled}">Run now</button>
-              </form>
-            </td>
-          </tr>
-        </table>
-        <h3>Execution history</h3>
-        <table>
-          <tr>
-            <th>Rule</th>
-            <th>Result</th>
-            <th>Details</th>
-            <th>Time</th>
-          </tr>
-          <tr th:each="h : ${history}">
-            <td th:text="${h.rule_name}"></td>
-            <td th:text="${h.result}"></td>
-            <td th:text="${h.details}"></td>
-            <td th:text="${h.executed_at}"></td>
-          </tr>
-        </table>
-      </section>
+
+      <div class="dashboard-grid">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Quick Device Control</h2>
+            <a href="/devices" class="text-link">All devices &rarr;</a>
+          </div>
+          <p class="empty-state" th:if="${#lists.isEmpty(devices)}">
+            No devices registered yet. Add lights, thermostats, plugs, or sensors on the Rooms &amp; Devices page.
+          </p>
+          <table th:if="${!#lists.isEmpty(devices)}">
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>Room</th>
+                <th>Power</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="d, iter : ${devices}" th:if="${iter.index < 6}">
+                <td>
+                  <strong th:text="${d.name}"></strong>
+                  <div class="muted" th:text="${d.type + ' · ' + d.vendor}"></div>
+                </td>
+                <td th:text="${d.room_name ?: 'Unassigned'}"></td>
+                <td th:text="${#numbers.formatDecimal(d.power_watts ?: 0, 1, 0) + ' W'}"></td>
+                <td>
+                  <span
+                    class="badge"
+                    th:classappend="${d.is_on} ? 'status-on' : 'status-off'"
+                    th:text="${d.is_on} ? 'ON' : 'OFF'"
+                  ></span>
+                  <span
+                    class="badge"
+                    th:classappend="${d.is_online} ? 'status-online' : 'status-offline'"
+                    th:text="${d.is_online} ? 'ONLINE' : 'OFFLINE'"
+                  ></span>
+                </td>
+                <td class="align-right">
+                  <form
+                    th:action="@{'/devices/' + ${d.id} + '/toggle'}"
+                    method="post"
+                    th:if="${role!='GUEST' or allowedGuestDevices.contains(d.id)}"
+                    class="inline-form"
+                  >
+                    <input type="hidden" name="returnTo" value="/" />
+                    <button class="btn-sm">Toggle</button>
+                  </form>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Recent Alerts</h2>
+            <a href="/monitoring" class="text-link">All alerts &rarr;</a>
+          </div>
+          <p class="empty-state" th:if="${#lists.isEmpty(recentAlerts)}">
+            No alerts to display. Alerts triggered by readings, rules, or faults appear here.
+          </p>
+          <table th:if="${!#lists.isEmpty(recentAlerts)}">
+            <thead>
+              <tr>
+                <th>Message</th>
+                <th>Severity</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="a : ${recentAlerts}">
+                <td th:text="${a.message}"></td>
+                <td>
+                  <span
+                    class="badge"
+                    th:classappend="'sev-' + ${#strings.toLowerCase(a.severity)}"
+                    th:text="${a.severity}"
+                  ></span>
+                </td>
+                <td th:text="${a.status}"></td>
+                <td class="align-right">
+                  <form
+                    th:if="${a.status=='NEW'}"
+                    th:action="@{'/alerts/' + ${a.id} + '/ack'}"
+                    method="post"
+                    class="inline-form"
+                  >
+                    <input type="hidden" name="returnTo" value="/" />
+                    <button class="btn-sm secondary">Ack</button>
+                  </form>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
       <section class="panel">
-        <h2>6. Monitoring & Alerts</h2>
-        <div class="columns">
-          <form action="/readings" method="post">
-            <h3>Record sensor reading</h3>
-            <select name="deviceId">
-              <option
-                th:each="d : ${devices}"
-                th:value="${d.id}"
-                th:text="${d.name}"
-                th:if="${d.type=='SENSOR'}"
-              ></option></select
-            ><select name="type">
-              <option>TEMPERATURE</option>
-              <option>MOTION</option>
-              <option>POWER</option></select
-            ><input
-              name="value"
-              type="number"
-              step="0.1"
-              placeholder="Value"
-              required
-            /><button>Save reading</button>
-          </form>
-          <form action="/subscriptions" method="post" th:if="${role!='GUEST'}">
-            <h3>Monitoring subscription</h3>
-            <input
-              name="name"
-              placeholder="Subscription name"
-              required
-            /><select name="householdId" required>
-              <option value="" disabled selected>Select household</option>
-              <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
-            </select><select name="type">
-              <option>TEMPERATURE</option>
-              <option>MOTION</option>
-              <option>POWER</option></select
-            ><select name="comparison">
-              <option value="GT">Greater than</option>
-              <option value="LT">Less than</option></select
-            ><input
-              name="threshold"
-              type="number"
-              step="0.1"
-              placeholder="Threshold"
-              required
-            /><select name="severity">
-              <option>WARNING</option>
-              <option>CRITICAL</option></select
-            ><button>Subscribe</button>
-          </form>
+        <div class="panel-head">
+          <h2>Recent Automation Activity</h2>
+          <a href="/automation" class="text-link">Manage rules &rarr;</a>
         </div>
-        <h3>My subscriptions</h3>
-        <p class="muted">Subscription alerts are delivered to your account only.</p>
-        <table>
-          <tr><th>Name</th><th>Type</th><th>Comparison</th><th>Threshold</th><th>Severity</th></tr>
-          <tr th:each="s : ${subscriptions}">
-            <td th:text="${s.name}"></td>
-            <td th:text="${s.reading_type}"></td>
-            <td th:text="${s.comparison}"></td>
-            <td th:text="${s.threshold}"></td>
-            <td th:text="${s.severity}"></td>
-          </tr>
-        </table>
-        <h3>Recent readings</h3>
-        <table>
-          <tr>
-            <th>Device</th>
-            <th>Type</th>
-            <th>Value</th>
-            <th>Recorded</th>
-          </tr>
-          <tr th:each="s : ${readings}">
-            <td th:text="${s.device_name}"></td>
-            <td th:text="${s.reading_type}"></td>
-            <td th:text="${s.reading_value}"></td>
-            <td th:text="${s.recorded_at}"></td>
-          </tr>
-        </table>
-        <h3>My alerts and system alerts</h3>
-        <table>
-          <tr>
-            <th>Message</th>
-            <th>Severity</th>
-            <th>Status</th>
-            <th>Escalated</th>
-            <th></th>
-          </tr>
-          <tr th:each="a : ${alerts}">
-            <td th:text="${a.message}"></td>
-            <td><span class="alert-severity" th:classappend="${#strings.toLowerCase(a.severity)}" th:text="${a.severity}"></span></td>
-            <td th:text="${a.status}"></td>
-            <td th:text="${a.escalated}"></td>
-            <td>
-              <form
-                th:if="${a.status=='NEW'}"
-                th:action="@{'/alerts/'+${a.id}+'/ack'}"
-                method="post"
-              >
-                <button>Acknowledge</button>
-              </form>
-            </td>
-          </tr>
-        </table>
-        <form action="/alerts" method="post" th:if="${role!='GUEST'}">
-          <select name="householdId" required>
-            <option value="" disabled selected>Select household</option>
-            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
-          </select>
-          <input
-            name="message"
-            placeholder="Manual alert message"
-            required
-          /><select name="severity">
-            <option>INFO</option>
-            <option>WARNING</option>
-            <option>CRITICAL</option></select
-          ><button>Create alert</button>
-        </form>
-      </section>
-      <section class="panel" th:if="${role!='GUEST'}">
-        <h2>7. Energy Management</h2>
-        <p>
-          Baseline:
-          <b th:text="${#numbers.formatDecimal(stats.baselineKwh,1,2)}"></b> kWh/day
-          | Estimated use:
-          <b th:text="${#numbers.formatDecimal(stats.todayKwh,1,2)}"></b> kWh/day
-          | Estimated savings:
-          <b th:text="${#numbers.formatDecimal(stats.savedKwh,1,2)}"></b> kWh/day
+        <p class="empty-state" th:if="${#lists.isEmpty(history)}">
+          No automation rules have executed yet.
         </p>
-        <form action="/energy" method="post" th:if="${role!='GUEST'}">
-          <select name="householdId" required>
-            <option value="" disabled selected>Select household</option>
-            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
-          </select>
-          <select name="policy">
-            <option>COMFORT</option>
-            <option>ECO</option>
-            <option>AWAY</option></select
-          ><button>Apply policy</button>
-        </form>
-        <p class="muted">
-          Comfort restores normal device power; Eco reduces device power
-          estimates; Away switches lights and plugs off.
-        </p>
-        <h3>Daily energy reports</h3>
-        <p class="muted">Latest policy estimate for each day. All estimates assume 24 hours at the recorded power; they are not measured usage.</p>
-        <table>
-          <tr>
-            <th>Policy</th>
-            <th>Estimated use kWh/day</th>
-            <th>Estimated saved kWh/day</th>
-            <th>Date</th>
-          </tr>
-          <tr th:each="e : ${energy}">
-            <td th:text="${e.policy}"></td>
-            <td th:text="${#numbers.formatDecimal(e.total_kwh,1,2)}"></td>
-            <td th:text="${#numbers.formatDecimal(e.saved_kwh,1,2)}"></td>
-            <td th:text="${e.day}"></td>
-          </tr>
+        <table th:if="${!#lists.isEmpty(history)}">
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Result</th>
+              <th>Details</th>
+              <th>Executed At</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="h : ${history}">
+              <td><strong th:text="${h.rule_name}"></strong></td>
+              <td><span class="badge status-on" th:text="${h.result}"></span></td>
+              <td th:text="${h.details}"></td>
+              <td class="muted" th:text="${h.executed_at}"></td>
+            </tr>
+          </tbody>
         </table>
       </section>
-      <footer>
-        Smart Home Automation & Energy Management System · Simulated devices ·
-        No physical hardware required
-      </footer>
+
+      <section class="panel hub-panel" th:if="${hub != null}">
+        <div class="panel-head">
+          <div>
+            <h2>Smart Home Hub <span class="badge role-owner">Singleton</span></h2>
+            <p class="muted">
+              Single shared <code>SmartHomeHub.getInstance()</code> coordinating rated power specs, command execution, and live hub telemetry across all requests.
+            </p>
+          </div>
+          <code th:text="${hub.instanceId}">HUB-0000</code>
+        </div>
+        <div class="hub-grid">
+          <div class="kpi-box">
+            <span class="kpi-label">Hub Instance ID</span>
+            <strong class="hub-val" th:text="${hub.instanceId}">HUB-0000</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-label">Running Since</span>
+            <strong class="hub-val" th:text="${hub.startedAt}">—</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-label">Commands Executed</span>
+            <strong class="hub-val" th:text="${hub.commandsExecuted}">0</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-label">Events Processed</span>
+            <strong class="hub-val" th:text="${hub.eventsProcessed}">0</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-label">Last Energy Policy</span>
+            <strong class="hub-val" th:text="${hub.lastAppliedPolicy}">NONE</strong>
+          </div>
+        </div>
+      </section>
+
+      <div th:replace="~{fragments/layout :: footer}"></div>
     </main>
-    <script>
-      const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
-      document.querySelectorAll('form[method="post"]').forEach(form => {
-        const field = document.createElement('input');
-        field.type = 'hidden';
-        field.name = '_csrf';
-        field.value = csrfToken;
-        form.appendChild(field);
-      });
-
-      const role = document.getElementById('newUserRole');
-
-      if (role) {
-        const household = role.form.querySelector('[name="householdId"]');
-        const guestOptions = document.getElementById('guestDevices');
-
-        function refreshGuestOptions() {
-          const isGuest = role.value === 'GUEST';
-          guestOptions.hidden = !isGuest;
-
-          guestOptions.querySelectorAll('.guest-device, .guest-room').forEach(label => {
-            const allowed = isGuest && label.dataset.household === household.value;
-            const checkbox = label.querySelector('input');
-
-            label.hidden = !allowed;
-            checkbox.disabled = !allowed;
-            if (!allowed) checkbox.checked = false;
-          });
-        }
-
-        role.addEventListener('change', refreshGuestOptions);
-        household.addEventListener('change', refreshGuestOptions);
-        refreshGuestOptions();
-      }
-
-      const trigger = document.getElementById('triggerType');
-
-      if (trigger) {
-        const time = document.getElementById('ruleTime');
-        const threshold = document.getElementById('ruleThreshold');
-        const device = document.getElementById('ruleDevice');
-        const event = document.getElementById('ruleEvent');
-        const condition = document.getElementById('ruleCondition');
-
-        function setFieldVisibility(field, visible) {
-          field.hidden = !visible;
-          field.disabled = !visible;
-          field.required = visible;
-        }
-
-        function refreshTriggerOptions() {
-          const type = trigger.value;
-          setFieldVisibility(time, type === 'TIME');
-          setFieldVisibility(threshold, type === 'TEMP_GT' || type === 'TEMP_LT');
-          setFieldVisibility(device, type === 'DEVICE');
-          setFieldVisibility(event, type === 'DEVICE');
-        }
-
-        trigger.addEventListener('change', refreshTriggerOptions);
-
-        trigger.form.addEventListener('submit', function (e) {
-          const type = trigger.value;
-
-          if (type === 'TIME') {
-            condition.value = 'TIME=' + time.value;
-          } else if (type === 'TEMP_GT' || type === 'TEMP_LT') {
-            condition.value = type + '=' + threshold.value;
-          } else if (type === 'DEVICE') {
-            condition.value = event.value + '=' + device.value;
-            if (!device.value) e.preventDefault();
-          } else {
-            condition.value = 'ALWAYS';
-          }
-        });
-
-        refreshTriggerOptions();
-      }
-    </script>
   </body>
 </html>

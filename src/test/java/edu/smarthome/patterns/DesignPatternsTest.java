@@ -9,9 +9,14 @@ import edu.smarthome.patterns.command.*;
 import edu.smarthome.patterns.common.SimulatedDevice;
 import edu.smarthome.patterns.composite.*;
 import edu.smarthome.patterns.observer.*;
+import edu.smarthome.patterns.singleton.SmartHomeHub;
 import edu.smarthome.patterns.strategy.*;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
 
 class DesignPatternsTest {
@@ -152,5 +157,57 @@ class DesignPatternsTest {
         assertEquals(List.of("LIGHT", "PLUG"), operations.turnedOffTypes);
 
         assertThrows(IllegalArgumentException.class, () -> EnergyPolicies.choose("UNKNOWN"));
+    }
+
+    @Test
+    void singletonReturnsSameInstanceAndCentralizesHubOperations() throws Exception {
+        SmartHomeHub first = SmartHomeHub.getInstance();
+        SmartHomeHub second = SmartHomeHub.getInstance();
+
+        assertSame(first, second);
+        assertEquals(first.getInstanceId(), second.getInstanceId());
+
+        Constructor<SmartHomeHub> ctor = SmartHomeHub.class.getDeclaredConstructor();
+        assertTrue(Modifier.isPrivate(ctor.getModifiers()));
+
+        assertEquals(10.0, first.ratedPowerWatts("LIGHT"));
+        assertEquals(80.0, first.ratedPowerWatts("THERMOSTAT"));
+        assertEquals(50.0, first.ratedPowerWatts("PLUG"));
+        assertEquals(0.0, first.ratedPowerWatts("SENSOR"));
+
+        long before = first.getCommandsExecuted();
+        DeviceAdapter device = new DeviceAdapter("Hub Light", "LIGHT", "Vendor A");
+        first.executeCommand(new DevicePowerOnCommand(device));
+        assertTrue(device.isOn());
+        assertEquals(before + 1, second.getCommandsExecuted());
+
+        first.recordPolicyChange("ECO");
+        assertEquals("ECO", second.getLastAppliedPolicy());
+    }
+
+    @Test
+    void singletonIsThreadSafeAcrossConcurrentCallers() throws Exception {
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CyclicBarrier startGate = new CyclicBarrier(threads);
+        Set<Integer> identities = ConcurrentHashMap.newKeySet();
+
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    startGate.await();
+                    identities.add(System.identityHashCode(SmartHomeHub.getInstance()));
+                    return null;
+                }));
+            }
+            for (Future<?> f : futures) {
+                f.get(5, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(1, identities.size());
     }
 }

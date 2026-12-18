@@ -5,7 +5,21 @@ The application uses Java classes in `edu.smarthome.patterns` from `HomeService`
 ```mermaid
 classDiagram
     HomeController --> HomeService
+    HomeController ..> SmartHomeHub : snapshot()
+    CsrfProtectionFilter ..> HomeController : CSRF guard
     HomeService --> JdbcTemplate
+    HomeService --> SmartHomeHub : getInstance()
+    SmartHomeHub --> Invoker : executes commands
+    class SmartHomeHub {
+      -instance : SmartHomeHub$
+      -SmartHomeHub()
+      +getInstance() SmartHomeHub$
+      +ratedPowerWatts(type)
+      +executeCommand(action)
+      +recordEvent(event)
+      +recordPolicyChange(policy)
+      +snapshot()
+    }
     HomeService ..> VendorFactories
     VendorFactories ..> DeviceFactory : selects
     DeviceFactory <|.. VendorAFactory
@@ -44,13 +58,12 @@ classDiagram
     DevicePowerOnCommand --> SimulatedDevice : receiver
     DevicePowerOffCommand --> SimulatedDevice : receiver
     Invoker --> Action : executes
-    HomeService --> Invoker
     HomeService --> EventSource : activity and device events
     EventSource o-- Listener
     EventSource ..> Listener : notifies
     class Listener {
       <<interface>>
-      +onEvent(event)
+      +onEvent(event, householdId)
     }
     EnergyPolicy <|.. ComfortPolicy
     EnergyPolicy <|.. EcoPolicy
@@ -87,6 +100,7 @@ classDiagram
 
 | Pattern / category | Design problem | Participants | Actual scenario | Benefit | Trade-off |
 |---|---|---|---|---|---|
+| Singleton / Creational (Bonus) | Guarantee a single central hub for rated device power specs, command execution, and live runtime telemetry | SmartHomeHub (thread-safe double-checked locking singleton); HomeService and HomeController (clients) | Toggle devices or apply energy policies; the Overview Dashboard shows the same Hub Instance ID and live incrementing command/event counters | Single source of truth for hub config and telemetry; thread-safe lazy initialization | Global runtime state requires atomic counters and careful isolation in unit tests |
 | Abstract Factory / Creational | Create devices without coupling the service to vendor constructors | DeviceFactory (abstract factory); VendorAFactory and VendorBFactory (concrete factories); SimulatedDevice (product contract); VendorFactories (selector) | Add a light or thermostat from either vendor; later reconstruct its vendor adapter from the stored row | Vendor creation is centralized; clients use a common contract | Adding a new device type requires extending the factory contract and both families |
 | Adapter / Structural | Vendor APIs have incompatible commands and temperature units | SimulatedDevice (target); DeviceAdapter and VendorBAdapter (adapters); VendorPowerDevice and VendorBDevice (adaptees) | Toggle devices; set Vendor B thermostat in Celsius while its SDK uses Fahrenheit | Uniform device operations and isolated conversions | Additional adapter classes and mapping logic per vendor |
 | Composite / Structural | Treat room-wide actions and individual devices uniformly | HomeComponent (component); DeviceLeaf (leaf); RoomGroup (composite) | Turn a room ON using a RoomGroup containing device leaves | One operation traverses the components | Common interface is limited to shared behavior; nested persisted groups still use SQL traversal |
