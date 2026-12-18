@@ -3,7 +3,6 @@ package edu.smarthome.patterns.composite;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A group can contain individual devices or other groups. */
 public class RoomGroup implements HomeComponent {
 
   private final List<HomeComponent> components = new ArrayList<>();
@@ -16,6 +15,13 @@ public class RoomGroup implements HomeComponent {
   public void turnOn() {
     for (HomeComponent component : components) {
       component.turnOn();
+    }
+  }
+
+  @Override
+  public void turnOff() {
+    for (HomeComponent component : components) {
+      component.turnOff();
     }
   }
 }

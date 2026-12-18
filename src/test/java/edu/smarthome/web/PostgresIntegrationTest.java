@@ -113,7 +113,7 @@ class PostgresIntegrationTest {
       )
     );
 
-    service.createScene("IT Scene", "Integration test scene");
+    service.createScene("IT Scene", "Integration test scene", householdId);
     long sceneId = db.queryForObject(
       "SELECT id FROM scenes WHERE name='IT Scene' ORDER BY id DESC LIMIT 1",
       Long.class
@@ -128,7 +128,7 @@ class PostgresIntegrationTest {
       )
     );
 
-    service.addRule("IT Rule", "ALWAYS", "TURN_ON_ALL");
+    service.addRule("IT Rule", "ALWAYS", "TURN_ON_ALL", householdId);
     long ruleId = db.queryForObject(
       "SELECT id FROM automation_rules WHERE name='IT Rule' ORDER BY id DESC LIMIT 1",
       Long.class
@@ -143,7 +143,8 @@ class PostgresIntegrationTest {
       )
     );
 
-    service.addSubscription("IT Hot Alert", "TEMPERATURE", 30, "GT", "WARNING", ((Number) user.get("id")).longValue());
+    service.addSubscription("IT Hot Alert", "TEMPERATURE", 30, "GT", "WARNING",
+        ((Number) user.get("id")).longValue(), householdId);
     service.addReading(sensorId, "TEMPERATURE", 37.5);
     assertTrue(
       db.queryForObject(
@@ -159,7 +160,7 @@ class PostgresIntegrationTest {
       ) > 0
     );
 
-    service.addAlert("IT acknowledge me", "WARNING");
+    service.addAlert("IT acknowledge me", "WARNING", null, householdId);
     long alertId = db.queryForObject(
       "SELECT id FROM alerts WHERE message='IT acknowledge me' ORDER BY id DESC LIMIT 1",
       Long.class
@@ -174,7 +175,7 @@ class PostgresIntegrationTest {
       )
     );
 
-    service.setPolicy("ECO");
+    service.setPolicy("ECO", householdId);
     assertTrue(
       db.queryForObject(
         "SELECT COUNT(*) FROM energy_records WHERE policy='ECO'",

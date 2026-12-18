@@ -2,7 +2,6 @@ package edu.smarthome.patterns.adapter;
 
 import edu.smarthome.patterns.common.SimulatedDevice;
 
-/** Adapts the vendor power API to the application's device interface. */
 public final class DeviceAdapter implements SimulatedDevice {
 
   private final String name;

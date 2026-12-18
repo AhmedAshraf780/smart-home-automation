@@ -1,9 +1,5 @@
 package edu.smarthome.patterns.chain;
 
-/**
- * Base class for all alert handlers.
- * If this handler cannot handle an alert, it sends it to the next handler.
- */
 public abstract class Handler {
 
     private Handler nextHandler;

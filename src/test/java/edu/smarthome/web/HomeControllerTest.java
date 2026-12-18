@@ -8,12 +8,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest(HomeController.class)
+@WebMvcTest(controllers = HomeController.class, excludeFilters = @ComponentScan.Filter(
+    type = FilterType.ASSIGNABLE_TYPE, classes = CsrfProtectionFilter.class))
 class HomeControllerTest {
 
   @Autowired
@@ -60,6 +63,7 @@ class HomeControllerTest {
           .param("name", "Test Guest")
           .param("email", "guest-test@example.invalid")
           .param("password", "test-password")
+          .param("householdId", "999")
       )
       .andExpect(status().is3xxRedirection());
     verify(service).register(
@@ -194,14 +198,51 @@ class HomeControllerTest {
     verify(service, never()).setRuleEnabled(3L, true);
   }
   @Test
-  void subscriptionUsesLoggedInUser() throws Exception {
+  void subscriptionUsesLoggedInUserAndSelectedHousehold() throws Exception {
     MockHttpSession s = new MockHttpSession();
     s.setAttribute("userId", 10L);
     s.setAttribute("role", "MEMBER");
+    when(service.canAccessHousehold(10L, 4L)).thenReturn(true);
     mvc.perform(post("/subscriptions").session(s).param("name", "Heat")
         .param("type", "TEMPERATURE").param("threshold", "30")
-        .param("comparison", "GT").param("severity", "WARNING"))
+        .param("comparison", "GT").param("severity", "WARNING")
+        .param("householdId", "4"))
         .andExpect(status().is3xxRedirection());
-    verify(service).addSubscription("Heat", "TEMPERATURE", 30.0, "GT", "WARNING", 10L);
+    verify(service).addSubscription("Heat", "TEMPERATURE", 30.0, "GT", "WARNING", 10L, 4L);
+  }
+
+  @Test
+  void energyPolicyUsesOnlyTheSelectedHousehold() throws Exception {
+    MockHttpSession s = new MockHttpSession();
+    s.setAttribute("userId", 10L);
+    s.setAttribute("role", "MEMBER");
+    when(service.canAccessHousehold(10L, 4L)).thenReturn(true);
+    mvc.perform(post("/energy").session(s).param("policy", "ECO").param("householdId", "4"))
+        .andExpect(status().is3xxRedirection());
+    verify(service).setPolicyForUser("ECO", 10L, 4L);
+  }
+
+  @Test
+  void memberCannotDeleteDeviceFromAnotherHousehold() throws Exception {
+    MockHttpSession s = new MockHttpSession();
+    s.setAttribute("userId", 10L);
+    s.setAttribute("role", "MEMBER");
+    when(service.canAccessDevice(10L, 55L)).thenReturn(false);
+    mvc.perform(post("/devices/55/delete").session(s))
+        .andExpect(status().is3xxRedirection());
+    verify(service, never()).deleteDevice(55L);
+  }
+
+  @Test
+  void loginLocksAfterFiveFailedAttempts() throws Exception {
+    when(service.login("locked@example.invalid", "wrong")).thenReturn(null);
+    for (int i = 0; i < 5; i++) {
+      mvc.perform(post("/login").param("email", "locked@example.invalid").param("password", "wrong"))
+          .andExpect(status().isOk());
+    }
+    mvc.perform(post("/login").param("email", "locked@example.invalid").param("password", "wrong"))
+        .andExpect(status().isOk())
+        .andExpect(model().attribute("error", "Too many attempts. Please try again in a few minutes."));
+    verify(service, times(5)).login("locked@example.invalid", "wrong");
   }
 }

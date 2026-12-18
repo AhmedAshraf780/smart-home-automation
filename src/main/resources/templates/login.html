@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="csrf-token" th:content="${csrfToken}" />
     <title>Smart Home Login</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
@@ -23,7 +24,7 @@
       <h3>First time here?</h3>
       <p class="muted">
         The first registered account becomes OWNER. Later self-registrations
-        become GUEST.
+        become unassigned GUEST accounts until an OWNER adds them to a household.
       </p>
       <form action="/register" method="post" class="stack">
         <input name="name" placeholder="Full name" required /><input
@@ -40,5 +41,15 @@
         /><button class="secondary">Create account</button>
       </form>
     </main>
+    <script>
+      const token = document.querySelector('meta[name="csrf-token"]').content;
+      document.querySelectorAll('form[method="post"]').forEach(form => {
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = '_csrf';
+        field.value = token;
+        form.appendChild(field);
+      });
+    </script>
   </body>
 </html>

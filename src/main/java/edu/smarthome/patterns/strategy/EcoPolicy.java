@@ -7,7 +7,7 @@ public final class EcoPolicy implements EnergyPolicy {
   }
 
   @Override
-  public void apply(EnergyContext context) {
+  public void apply(EnergyOperations context) {
     context.setPowerFactor(0.75);
   }
 }

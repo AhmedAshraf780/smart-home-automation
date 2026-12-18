@@ -1,6 +1,5 @@
 package edu.smarthome.patterns.adapter;
 
-/** Simulates a vendor API that controls power with setPower(boolean). */
 public final class VendorPowerDevice {
 
   private boolean powered;

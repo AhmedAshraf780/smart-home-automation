@@ -3,7 +3,6 @@ package edu.smarthome.patterns.abstractfactory;
 import edu.smarthome.patterns.adapter.DeviceAdapter;
 import edu.smarthome.patterns.common.SimulatedDevice;
 
-/** Concrete factory for Vendor A devices. */
 public final class VendorAFactory implements DeviceFactory {
 
   @Override

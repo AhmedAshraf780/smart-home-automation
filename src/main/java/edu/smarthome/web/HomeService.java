@@ -6,7 +6,8 @@ import edu.smarthome.patterns.chain.CriticalHandler;
 import edu.smarthome.patterns.chain.Handler;
 import edu.smarthome.patterns.chain.InfoHandler;
 import edu.smarthome.patterns.chain.WarningHandler;
-import edu.smarthome.patterns.command.DevicePowerCommand;
+import edu.smarthome.patterns.command.DevicePowerOnCommand;
+import edu.smarthome.patterns.command.DevicePowerOffCommand;
 import edu.smarthome.patterns.command.Invoker;
 import edu.smarthome.patterns.common.SimulatedDevice;
 import edu.smarthome.patterns.composite.DeviceLeaf;
@@ -14,6 +15,7 @@ import edu.smarthome.patterns.composite.RoomGroup;
 import edu.smarthome.patterns.observer.EventSource;
 import edu.smarthome.patterns.observer.Listener;
 import edu.smarthome.patterns.strategy.EnergyContext;
+import edu.smarthome.patterns.strategy.EnergyOperations;
 import edu.smarthome.patterns.strategy.EnergyPolicies;
 import edu.smarthome.patterns.strategy.EnergyPolicy;
 import java.time.LocalTime;
@@ -38,18 +40,13 @@ public class HomeService {
   private final EventSource events = new EventSource();
   private final EventSource deviceEvents = new EventSource();
   private final ThreadLocal<Set<Long>> activeEventRules = ThreadLocal.withInitial(HashSet::new);
-  private final Invoker invoker = new Invoker();
   private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
   public HomeService(JdbcTemplate db) {
     this.db = db;
     deviceEvents.subscribe(this::evaluateDeviceEvent);
-    events.subscribe(new Listener() {
-      @Override
-      public void onEvent(String event) {
-        addAlert(event, "INFO");
-      }
-    });
+    events.subscribe((event, householdId) ->
+        addAlert(event, "INFO", null, householdId));
   }
 
   public List<Long> accessibleHouseholds(long userId) {
@@ -143,7 +140,26 @@ public class HomeService {
     if (!List.of("OWNER", "MEMBER", "GUEST").contains(role))
       throw new IllegalArgumentException("Invalid household role");
     if (householdId <= 0) throw new IllegalArgumentException("Select a household");
-    register(name, email, password, role, householdId);
+
+    int existingUsers = db.queryForObject(
+        "SELECT COUNT(*) FROM app_users WHERE lower(email)=lower(?)", Integer.class, email.trim());
+    if (existingUsers > 0) {
+      int assigned = db.update(
+          "UPDATE app_users SET household_id=?, role=? " +
+          "WHERE lower(email)=lower(?) AND role='GUEST' AND household_id IS NULL",
+          householdId, role, email.trim());
+      if (assigned != 1) {
+        throw new IllegalArgumentException("This account is already assigned to a household or is not an unassigned guest");
+      }
+    } else {
+      if (name == null || name.isBlank()) {
+        throw new IllegalArgumentException("Name is required when creating a new account");
+      }
+      if (password == null || password.isBlank()) {
+        throw new IllegalArgumentException("Password is required when creating a new account");
+      }
+      register(name, email, password, role, householdId);
+    }
     if (!"GUEST".equals(role)) return;
     if (roomIds != null) {
       for (Long roomId : roomIds) {
@@ -292,7 +308,9 @@ public class HomeService {
         "UPDATE smart_devices SET temperature=? WHERE id=? AND type='THERMOSTAT' AND is_online=true",
         device.temperature(), id);
     if (updated == 0) throw new IllegalStateException("Thermostat unavailable");
-    events.publish("Device " + id + " temperature set to " + temperature);
+    Map<String, Object> row = db.queryForMap("SELECT * FROM smart_devices WHERE id=?", id);
+    events.publish("Device " + id + " temperature set to " + temperature,
+        ((Number) row.get("household_id")).longValue());
   }
 
   public void setBrightness(long id, int brightness) {
@@ -304,7 +322,9 @@ public class HomeService {
         "UPDATE smart_devices SET brightness=? WHERE id=? AND type='LIGHT' AND is_online=true",
         device.brightness(), id);
     if (updated == 0) throw new IllegalStateException("Light unavailable");
-    events.publish("Device " + id + " brightness set to " + brightness);
+    Map<String, Object> row = db.queryForMap("SELECT * FROM smart_devices WHERE id=?", id);
+    events.publish("Device " + id + " brightness set to " + brightness,
+        ((Number) row.get("household_id")).longValue());
   }
 
   public void toggleDevice(long id) {
@@ -317,7 +337,8 @@ public class HomeService {
     );
     boolean on = (Boolean) d.get("is_on");
     changePower(id, !on);
-    events.publish(d.get("name") + (on ? " turned OFF" : " turned ON"));
+    events.publish(d.get("name") + (on ? " turned OFF" : " turned ON"),
+        ((Number) d.get("household_id")).longValue());
   }
 
   public void setDeviceOnline(long id, boolean online, String fault) {
@@ -336,8 +357,9 @@ public class HomeService {
       online, faultMessage, id
     );
     if (!online) addAlert("Device " + id + " is offline: " + fault, "WARNING", null, householdId);
-    else events.publish("Device " + id + " is back online");
-    if (previous != online) deviceEvents.publish((online ? "DEVICE_ONLINE=" : "DEVICE_OFFLINE=") + id);
+    else events.publish("Device " + id + " is back online", householdId);
+    if (previous != online) deviceEvents.publish(
+        (online ? "DEVICE_ONLINE=" : "DEVICE_OFFLINE=") + id, householdId);
   }
 
   public void turnRoomOn(long roomId) {
@@ -357,8 +379,9 @@ public class HomeService {
       "UPDATE smart_devices SET is_on=true WHERE room_id=? AND is_online=true",
       roomId
     );
-    events.publish("Room " + roomId + " devices turned ON");
-    for (Long id : changedIds) deviceEvents.publish("DEVICE_ON=" + id);
+    Long householdId = db.queryForObject("SELECT household_id FROM rooms WHERE id=?", Long.class, roomId);
+    events.publish("Room " + roomId + " devices turned ON", householdId);
+    for (Long id : changedIds) deviceEvents.publish("DEVICE_ON=" + id, householdId);
   }
 
   public void createGroup(String name, long roomId) {
@@ -413,21 +436,52 @@ public class HomeService {
   }
 
   public void runGroup(long id, boolean on) {
-    Long householdId = db.queryForObject("SELECT household_id FROM device_groups WHERE id=?", Long.class, id);
-    List<Map<String, Object>> ds = db.queryForList(
-      "WITH RECURSIVE nested_groups(id) AS (" +
-        "SELECT ? " +
-        "UNION SELECT gg.child_group_id FROM group_groups gg JOIN nested_groups ng ON gg.parent_group_id=ng.id" +
-        ") SELECT DISTINCT d.id FROM smart_devices d " +
-        "JOIN group_devices gd ON d.id=gd.device_id " +
-        "JOIN nested_groups ng ON ng.id=gd.group_id " +
-        "WHERE d.is_online=true AND d.household_id=?",
-      id, householdId
-    );
-    for (Map<String, Object> d : ds) {
-      changePower(((Number) d.get("id")).longValue(), on);
+    Long householdId = db.queryForObject(
+        "SELECT household_id FROM device_groups WHERE id=?", Long.class, id);
+    List<Long> changedIds = new ArrayList<>();
+    RoomGroup group = buildGroup(id, householdId, on,
+        new HashSet<>(), new HashSet<>(), changedIds);
+
+    if (on) group.turnOn();
+    else group.turnOff();
+
+    for (Long deviceId : changedIds) {
+      int changed = db.update(
+          "UPDATE smart_devices SET is_on=? WHERE id=? AND is_online=true AND is_on<>?",
+          on, deviceId, on);
+      if (changed > 0) {
+        deviceEvents.publish((on ? "DEVICE_ON=" : "DEVICE_OFF=") + deviceId, householdId);
+      }
     }
-    events.publish("Group " + id + " switched " + (on ? "ON" : "OFF"));
+    events.publish("Group " + id + " switched " + (on ? "ON" : "OFF"), householdId);
+  }
+
+  private RoomGroup buildGroup(long groupId, long householdId, boolean on,
+      Set<Long> visitedGroups, Set<Long> visitedDevices, List<Long> changedIds) {
+    RoomGroup group = new RoomGroup();
+    if (!visitedGroups.add(groupId)) return group;
+
+    List<Map<String, Object>> devices = db.queryForList(
+        "SELECT d.* FROM smart_devices d JOIN group_devices gd ON d.id=gd.device_id " +
+        "WHERE gd.group_id=? AND d.household_id=? AND d.is_online=true ORDER BY d.id",
+        groupId, householdId);
+    for (Map<String, Object> deviceRow : devices) {
+      long deviceId = ((Number) deviceRow.get("id")).longValue();
+      if (!visitedDevices.add(deviceId)) continue;
+      group.add(new DeviceLeaf(vendorDevice(deviceRow)));
+      if (!Boolean.valueOf(on).equals(deviceRow.get("is_on"))) changedIds.add(deviceId);
+    }
+
+    List<Long> childGroups = db.queryForList(
+        "SELECT gg.child_group_id FROM group_groups gg " +
+        "JOIN device_groups child ON child.id=gg.child_group_id " +
+        "WHERE gg.parent_group_id=? AND child.household_id=? ORDER BY gg.child_group_id",
+        Long.class, groupId, householdId);
+    for (Long childGroupId : childGroups) {
+      group.add(buildGroup(childGroupId, householdId, on,
+          visitedGroups, visitedDevices, changedIds));
+    }
+    return group;
   }
 
   public void createScene(String name, String description) {
@@ -458,24 +512,25 @@ public class HomeService {
         "WHERE sd.scene_id=? AND d.household_id=? ORDER BY sd.device_id", id, householdId)) {
       changePower(((Number) row.get("device_id")).longValue(), Boolean.TRUE.equals(row.get("turn_on")));
     }
-    events.publish("Scene " + id + " executed");
+    events.publish("Scene " + id + " executed", householdId);
   }
 
-  private void evaluateDeviceEvent(String condition) {
+  private void evaluateDeviceEvent(String condition, Long householdId) {
+    if (householdId == null) return;
     Set<Long> active = activeEventRules.get();
     boolean root = active.isEmpty();
     try {
       for (Map<String, Object> rule : db.queryForList(
           "SELECT * FROM automation_rules WHERE enabled=true AND condition_text=? " +
-          "AND household_id=(SELECT household_id FROM smart_devices WHERE id=?) ORDER BY id",
-          condition, Long.parseLong(condition.substring(condition.indexOf('=') + 1)))) {
+          "AND household_id=? ORDER BY id",
+          condition, householdId)) {
         long id = ((Number) rule.get("id")).longValue();
         if (!active.add(id)) continue;
         try {
-          Long householdId = rule.get("household_id") == null ? null : ((Number) rule.get("household_id")).longValue();
-          executeAction((String) rule.get("action_text"), householdId);
+          Long ruleHouseholdId = ((Number) rule.get("household_id")).longValue();
+          executeAction((String) rule.get("action_text"), ruleHouseholdId);
           db.update("INSERT INTO automation_history(rule_id,rule_name,result,details,household_id) VALUES (?,?,?,?,?)",
-              id, rule.get("name"), "SUCCESS", "Device event: " + condition, householdId);
+              id, rule.get("name"), "SUCCESS", "Device event: " + condition, ruleHouseholdId);
         } catch (Exception ex) {
           String message = String.valueOf(ex.getMessage());
           db.update("INSERT INTO automation_history(rule_id,rule_name,result,details,household_id) VALUES (?,?,?,?,?)",
@@ -492,10 +547,20 @@ public class HomeService {
     Map<String, Object> row = db.queryForMap("SELECT * FROM smart_devices WHERE id=?", id);
     if (!Boolean.TRUE.equals(row.get("is_online")) || Boolean.valueOf(on).equals(row.get("is_on"))) return;
     SimulatedDevice device = vendorDevice(row);
-    invoker.run(new DevicePowerCommand(device, on));
+    Invoker invoker = new Invoker();
+    if (on) {
+      invoker.setCommand(new DevicePowerOnCommand(device));
+    } else {
+      invoker.setCommand(new DevicePowerOffCommand(device));
+    }
+    invoker.executeCommand();
     int changed = db.update("UPDATE smart_devices SET is_on=? WHERE id=? AND is_online=true AND is_on<>?",
         device.isOn(), id, on);
-    if (changed > 0) deviceEvents.publish((on ? "DEVICE_ON=" : "DEVICE_OFF=") + id);
+    if (changed > 0) {
+      Object householdValue = row.get("household_id");
+      Long householdId = householdValue == null ? null : ((Number) householdValue).longValue();
+      deviceEvents.publish((on ? "DEVICE_ON=" : "DEVICE_OFF=") + id, householdId);
+    }
   }
 
   private void changeAllPower(boolean on, Long householdId) {
@@ -554,11 +619,38 @@ public class HomeService {
     );
     if (!((Boolean) rule.get("enabled"))) return;
     long householdId = ((Number) rule.get("household_id")).longValue();
-    executeAction((String) rule.get("action_text"), householdId);
+    try {
+      executeAction((String) rule.get("action_text"), householdId);
+      db.update(
+        "INSERT INTO automation_history(rule_id,rule_name,result,details,household_id) VALUES (?,?,?,?,?)",
+        id, rule.get("name"), "SUCCESS", "Manually executed", householdId
+      );
+    } catch (RuntimeException ex) {
+      recordRuleFailure(rule, "Manual execution failed: " + errorMessage(ex));
+      throw ex;
+    }
+  }
+
+  private String errorMessage(Exception ex) {
+    String message = ex.getMessage();
+    return message == null || message.isBlank() ? ex.getClass().getSimpleName() : message;
+  }
+
+  private void recordRuleFailure(Map<String, Object> rule, String details) {
+    String message = details == null ? "Automation failed" : details;
     db.update(
       "INSERT INTO automation_history(rule_id,rule_name,result,details,household_id) VALUES (?,?,?,?,?)",
-      id, rule.get("name"), "SUCCESS", "Manually executed", householdId
+      rule.get("id"), rule.get("name"), "FAILED",
+      message.substring(0, Math.min(250, message.length())), rule.get("household_id")
     );
+  }
+
+  private boolean hasRuleHistoryThisMinute(Object ruleId) {
+    Integer count = db.queryForObject(
+      "SELECT COUNT(*) FROM automation_history WHERE rule_id=? AND executed_at>=date_trunc('minute',CURRENT_TIMESTAMP)",
+      Integer.class, ruleId
+    );
+    return count != null && count > 0;
   }
 
   private void executeAction(String action, Long householdId) {
@@ -572,6 +664,8 @@ public class HomeService {
       runGroup(Long.parseLong(action.substring(9)), true);
     } else if (action.startsWith("GROUP_OFF:")) {
       runGroup(Long.parseLong(action.substring(10)), false);
+    } else {
+      throw new IllegalArgumentException("Unsupported automation action");
     }
   }
 
@@ -593,7 +687,7 @@ public class HomeService {
         } else if (c.startsWith("TEMP_GT=") || c.startsWith("TEMP_LT=")) {
           boolean greater = c.startsWith("TEMP_GT=");
           double threshold = Double.parseDouble(c.substring(8));
-          Double value = db.queryForObject(
+          List<Double> readings = db.queryForList(
             "SELECT sr.reading_value FROM sensor_readings sr " +
               "JOIN smart_devices d ON d.id=sr.device_id " +
               "WHERE upper(sr.reading_type)='TEMPERATURE' AND d.household_id=? " +
@@ -601,55 +695,53 @@ public class HomeService {
             Double.class,
             rule.get("household_id")
           );
-          match =
-            value != null && (greater ? value > threshold : value < threshold);
-        }
-      } catch (Exception ignored) {}
-      if (match) {
-        Integer already = db.queryForObject(
-          "SELECT COUNT(*) FROM automation_history " +
-            "WHERE rule_id=? AND executed_at>=date_trunc('minute',CURRENT_TIMESTAMP)",
-          Integer.class,
-          rule.get("id")
-        );
-        if (already == 0) {
-          try {
-            Long householdId = rule.get("household_id") == null ? null : ((Number) rule.get("household_id")).longValue();
-            executeAction((String) rule.get("action_text"), householdId);
-            db.update(
-              "INSERT INTO automation_history(rule_id,rule_name,result,details,household_id) VALUES (?,?,?,?,?)",
-              rule.get("id"), rule.get("name"), "SUCCESS", "Automatic condition: " + c, householdId
-            );
-          } catch (Exception ex) {
-            db.update(
-              "INSERT INTO automation_history(rule_id,rule_name,result,details,household_id) VALUES (?,?,?,?,?)",
-              rule.get("id"), rule.get("name"), "FAILED", ex.getMessage(), rule.get("household_id")
-            );
+          if (!readings.isEmpty()) {
+            double value = readings.get(0);
+            match = greater ? value > threshold : value < threshold;
           }
+        }
+      } catch (RuntimeException ex) {
+        if (!hasRuleHistoryThisMinute(rule.get("id"))) {
+          recordRuleFailure(rule, "Condition evaluation failed (" + c + "): " + errorMessage(ex));
+        }
+        continue;
+      }
+
+      if (match && !hasRuleHistoryThisMinute(rule.get("id"))) {
+        try {
+          Long householdId = rule.get("household_id") == null ? null : ((Number) rule.get("household_id")).longValue();
+          executeAction((String) rule.get("action_text"), householdId);
+          db.update(
+            "INSERT INTO automation_history(rule_id,rule_name,result,details,household_id) VALUES (?,?,?,?,?)",
+            rule.get("id"), rule.get("name"), "SUCCESS", "Automatic condition: " + c, householdId
+          );
+        } catch (RuntimeException ex) {
+          recordRuleFailure(rule, "Automatic execution failed: " + errorMessage(ex));
         }
       }
     }
   }
 
   public void addReading(long device, String type, double value) {
+    String readingType = type.toUpperCase(Locale.ROOT);
+    if (!Double.isFinite(value)) throw new IllegalArgumentException("Reading value must be finite");
+    if (device <= 0) throw new IllegalArgumentException("Select a sensor device");
+    if (!List.of("TEMPERATURE", "MOTION", "POWER").contains(readingType))
+      throw new IllegalArgumentException("Unsupported sensor reading type");
+    Map<String, Object> sensor = db.queryForMap(
+        "SELECT type, household_id FROM smart_devices WHERE id=?", device);
+    if (!"SENSOR".equalsIgnoreCase((String) sensor.get("type")))
+      throw new IllegalArgumentException("Readings can only be recorded for SENSOR devices");
+    Long householdId = ((Number) sensor.get("household_id")).longValue();
     db.update(
       "INSERT INTO sensor_readings(device_id,reading_type,reading_value) VALUES (?,?,?)",
-      device == 0 ? null : device,
-      type.toUpperCase(),
-      value
-    );
-    Long householdId = device == 0 ? null : db.queryForObject(
-      "SELECT household_id FROM smart_devices WHERE id=?",
-      Long.class,
-      device
+      device, readingType, value
     );
     List<Map<String, Object>> subs = db.queryForList(
-      "SELECT ms.* FROM monitoring_subscriptions ms " +
-        "JOIN app_users u ON u.id=ms.user_id " +
-        "JOIN smart_devices d ON d.id=? AND d.household_id=u.household_id " +
-        "WHERE ms.enabled=true AND upper(ms.reading_type)=?",
-      device,
-      type.toUpperCase()
+      "SELECT * FROM monitoring_subscriptions WHERE enabled=true AND household_id=? " +
+        "AND user_id IS NOT NULL AND upper(reading_type)=? ORDER BY id",
+      householdId,
+      readingType
     );
     for (Map<String, Object> s : subs) {
       double threshold = ((Number) s.get("threshold")).doubleValue();
@@ -682,10 +774,20 @@ public class HomeService {
   }
 
   public void addSubscription(String name, String type, double threshold,
-      String comparison, String severity, Long userId) {
+      String comparison, String severity, long userId, long householdId) {
+    if (!canAccessHousehold(userId, householdId))
+      throw new IllegalArgumentException("You cannot subscribe in this household");
+    if (!List.of("TEMPERATURE", "MOTION", "POWER").contains(type.toUpperCase(Locale.ROOT)))
+      throw new IllegalArgumentException("Unsupported monitoring type");
+    if (!List.of("GT", "LT").contains(comparison.toUpperCase(Locale.ROOT)))
+      throw new IllegalArgumentException("Unsupported comparison");
+    if (!List.of("WARNING", "CRITICAL").contains(severity.toUpperCase(Locale.ROOT)))
+      throw new IllegalArgumentException("Unsupported alert severity");
+    if (!Double.isFinite(threshold)) throw new IllegalArgumentException("Threshold must be finite");
     db.update(
-      "INSERT INTO monitoring_subscriptions(name,reading_type,threshold,comparison,severity,user_id) VALUES (?,?,?,?,?,?)",
-      name, type, threshold, comparison, severity, userId
+      "INSERT INTO monitoring_subscriptions(name,reading_type,threshold,comparison,severity,user_id,household_id) VALUES (?,?,?,?,?,?,?)",
+      name, type.toUpperCase(Locale.ROOT), threshold, comparison.toUpperCase(Locale.ROOT),
+      severity.toUpperCase(Locale.ROOT), userId, householdId
     );
   }
 
@@ -698,27 +800,37 @@ public class HomeService {
   }
 
   public List<Map<String, Object>> userAlerts(long userId, String householdIds) {
-    return db.queryForList("SELECT * FROM alerts WHERE (household_id IN (" + householdIds +
-        ") OR household_id IS NULL) AND (user_id IS NULL OR user_id=?) " +
+    return db.queryForList("SELECT * FROM alerts WHERE " +
+        "(household_id IN (" + householdIds + ") AND user_id IS NULL OR user_id=?) " +
         "ORDER BY CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'WARNING' THEN 1 ELSE 2 END, id DESC LIMIT 10",
         userId);
   }
 
   public int userActiveAlerts(long userId) {
-    return db.queryForObject("SELECT COUNT(*) FROM alerts WHERE status='NEW' " +
-        "AND (household_id IN (" + householdIdsForSql(userId) + ") OR household_id IS NULL) " +
-        "AND (user_id IS NULL OR user_id=?)", Integer.class, userId);
+    return db.queryForObject("SELECT COUNT(*) FROM alerts WHERE status='NEW' AND " +
+        "(household_id IN (" + householdIdsForSql(userId) + ") AND user_id IS NULL OR user_id=?)",
+        Integer.class, userId);
   }
 
   public void addAlert(String message, String severity) {
-    addAlert(message, severity, null);
+    throw new IllegalArgumentException("An alert must belong to a household");
   }
 
   public void addAlert(String message, String severity, Long userId) {
-    addAlert(message, severity, userId, null);
+    Long householdId = null;
+    if (userId != null) {
+      List<Long> ids = db.queryForList(
+          "SELECT household_id FROM app_users WHERE id=? AND household_id IS NOT NULL",
+          Long.class, userId);
+      if (!ids.isEmpty()) householdId = ids.get(0);
+    }
+    if (householdId == null) throw new IllegalArgumentException("An alert must belong to a household");
+    addAlert(message, severity, userId, householdId);
   }
 
   public void addAlert(String message, String severity, Long userId, Long householdId) {
+    if (householdId == null || householdId <= 0)
+      throw new IllegalArgumentException("An alert must belong to a household");
     String level = severity.toUpperCase(Locale.ROOT);
     if (!List.of("INFO", "WARNING", "CRITICAL").contains(level))
       throw new IllegalArgumentException("Invalid alert severity");
@@ -755,9 +867,9 @@ public class HomeService {
 
   public void acknowledgeAlert(long id, long userId) {
     db.update("UPDATE alerts SET status='ACKNOWLEDGED' WHERE id=? AND (" +
-        "user_id=? OR (user_id IS NULL AND (household_id IS NULL OR household_id IN (" +
+        "user_id=? OR (user_id IS NULL AND household_id IN (" +
         "SELECT id FROM households WHERE owner_id=? UNION " +
-        "SELECT household_id FROM app_users WHERE id=? AND household_id IS NOT NULL))))",
+        "SELECT household_id FROM app_users WHERE id=? AND household_id IS NOT NULL)))",
         id, userId, userId, userId);
   }
 
@@ -782,17 +894,17 @@ public class HomeService {
     applyPolicy(policy, householdId);
   }
 
-  public void setPolicyForUser(String policy, long userId) {
-    List<Long> householdIds = accessibleHouseholds(userId);
-    if (householdIds.isEmpty()) throw new IllegalStateException("Create or join a household first");
-    for (Long householdId : householdIds) applyPolicy(policy, householdId);
+  public void setPolicyForUser(String policy, long userId, long householdId) {
+    if (!canAccessHousehold(userId, householdId))
+      throw new IllegalArgumentException("You cannot manage this household");
+    applyPolicy(policy, householdId);
   }
 
   private void applyPolicy(String policy, Long householdId) {
     EnergyPolicy selected = EnergyPolicies.choose(policy);
     String scope = householdId == null ? "" : " AND household_id=" + householdId;
     String updateScope = householdId == null ? "" : " WHERE household_id=?";
-    selected.apply(new EnergyContext() {
+    EnergyContext context = new EnergyContext(selected, new EnergyOperations() {
       @Override
       public void setPowerFactor(double factor) {
         String sql = "UPDATE smart_devices SET power_watts=(CASE type " +
@@ -813,6 +925,7 @@ public class HomeService {
         }
       }
     });
+    context.applyPolicy();
     String ids = householdId == null ? null : String.valueOf(householdId);
     double total = currentKwh(ids);
     double baseline = baselineKwh(ids);
@@ -886,15 +999,15 @@ public class HomeService {
         case "households" -> " WHERE id IN (" + ids + ")";
         case "app_users", "rooms", "smart_devices", "device_groups", "scenes", "automation_rules" ->
             " WHERE household_id IN (" + ids + ")";
-        case "alerts" -> " WHERE household_id IN (" + ids + ") OR (household_id IS NULL AND user_id IS NULL) OR user_id=" + userId;
+        case "alerts" -> " WHERE (household_id IN (" + ids + ") AND user_id IS NULL) OR user_id=" + userId;
         default -> "";
       };
       m.put(t, ids == null ? count(t) :
           db.queryForObject("SELECT COUNT(*) FROM " + t + where, Integer.class));
     }
     String deviceScope = ids == null ? "" : " AND household_id IN (" + ids + ")";
-    String alertScope = ids == null ? "" : " AND (household_id IN (" + ids +
-        ") OR (household_id IS NULL AND user_id IS NULL) OR user_id=" + userId + ")";
+    String alertScope = ids == null ? "" : " AND ((household_id IN (" + ids +
+        ") AND user_id IS NULL) OR user_id=" + userId + ")";
     m.put("online", db.queryForObject(
         "SELECT COUNT(*) FROM smart_devices WHERE is_online=true" + deviceScope, Integer.class));
     m.put("activeAlerts", db.queryForObject(

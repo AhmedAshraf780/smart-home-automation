@@ -1,5 +1,6 @@
 package edu.smarthome.web;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -11,14 +12,12 @@ class HomeServiceSubscriptionTest {
   void matchingSubscriptionTargetsItsOwner() {
     JdbcTemplate db = mock(JdbcTemplate.class);
     HomeService service = new HomeService(db);
-    when(db.queryForObject("SELECT household_id FROM smart_devices WHERE id=?", Long.class, 5L))
-        .thenReturn(4L);
+    when(db.queryForMap("SELECT type, household_id FROM smart_devices WHERE id=?", 5L))
+        .thenReturn(Map.of("type", "SENSOR", "household_id", 4L));
     when(db.queryForList(
-        "SELECT ms.* FROM monitoring_subscriptions ms " +
-            "JOIN app_users u ON u.id=ms.user_id " +
-            "JOIN smart_devices d ON d.id=? AND d.household_id=u.household_id " +
-            "WHERE ms.enabled=true AND upper(ms.reading_type)=?",
-        5L, "TEMPERATURE"))
+        "SELECT * FROM monitoring_subscriptions WHERE enabled=true AND household_id=? " +
+            "AND user_id IS NOT NULL AND upper(reading_type)=? ORDER BY id",
+        4L, "TEMPERATURE"))
         .thenReturn(List.of(Map.of("name", "Heat", "threshold", 30.0, "comparison", "GT",
             "severity", "WARNING", "user_id", 10L)));
     service.addReading(5L, "TEMPERATURE", 32.0);
@@ -31,9 +30,9 @@ class HomeServiceSubscriptionTest {
     JdbcTemplate db = mock(JdbcTemplate.class);
     new HomeService(db).acknowledgeAlert(12L, 10L);
     verify(db).update("UPDATE alerts SET status='ACKNOWLEDGED' WHERE id=? AND (" +
-        "user_id=? OR (user_id IS NULL AND (household_id IS NULL OR household_id IN (" +
+        "user_id=? OR (user_id IS NULL AND household_id IN (" +
         "SELECT id FROM households WHERE owner_id=? UNION " +
-        "SELECT household_id FROM app_users WHERE id=? AND household_id IS NOT NULL))))",
+        "SELECT household_id FROM app_users WHERE id=? AND household_id IS NOT NULL)))",
         12L, 10L, 10L, 10L);
   }
   @Test
@@ -47,7 +46,7 @@ class HomeServiceSubscriptionTest {
         Long.class, 4L, 10L, 4L, 10L)).thenReturn(List.of(2L));
     service.addAlert("Danger", "CRITICAL", 10L);
     verify(db).update("INSERT INTO alerts(message,severity,user_id,household_id) VALUES (?,?,?,?)",
-        "Danger", "CRITICAL", 10L, null);
+        "Danger", "CRITICAL", 10L, 4L);
     verify(db).update("INSERT INTO alerts(message,severity,user_id,household_id) VALUES (?,?,?,?)",
         "Danger", "CRITICAL", 2L, 4L);
   }
@@ -67,5 +66,19 @@ class HomeServiceSubscriptionTest {
         "Heat", "CRITICAL", 2L, 4L);
     verify(db, never()).update("INSERT INTO alerts(message,severity,user_id,household_id) VALUES (?,?,?,?)",
         "Heat", "CRITICAL", 10L, 4L);
+  }
+
+  @Test
+  void readingsCannotBeRecordedAgainstLightsOrOtherNonSensors() {
+    JdbcTemplate db = mock(JdbcTemplate.class);
+    HomeService service = new HomeService(db);
+    when(db.queryForMap("SELECT type, household_id FROM smart_devices WHERE id=?", 5L))
+        .thenReturn(Map.of("type", "LIGHT", "household_id", 4L));
+
+    assertThrows(IllegalArgumentException.class,
+        () -> service.addReading(5L, "TEMPERATURE", 25.0));
+    verify(db, never()).update(
+        "INSERT INTO sensor_readings(device_id,reading_type,reading_value) VALUES (?,?,?)",
+        5L, "TEMPERATURE", 25.0);
   }
 }

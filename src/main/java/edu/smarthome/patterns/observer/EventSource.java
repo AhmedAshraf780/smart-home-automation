@@ -3,18 +3,25 @@ package edu.smarthome.patterns.observer;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Keeps a list of listeners and informs them when an event happens. */
 public class EventSource {
 
   private final List<Listener> listeners = new ArrayList<>();
 
-  public void subscribe(Listener listener) {
+  public synchronized void subscribe(Listener listener) {
     listeners.add(listener);
   }
 
-  public void publish(String event) {
-    for (Listener listener : listeners) {
-      listener.onEvent(event);
+  public synchronized void unsubscribe(Listener listener) {
+    listeners.remove(listener);
+  }
+
+  public void publish(String event, Long householdId) {
+    List<Listener> currentListeners;
+    synchronized (this) {
+      currentListeners = List.copyOf(listeners);
+    }
+    for (Listener listener : currentListeners) {
+      listener.onEvent(event, householdId);
     }
   }
 }

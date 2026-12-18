@@ -1,6 +1,5 @@
 package edu.smarthome.patterns.common;
 
-/** Common application-facing interface for every simulated smart device. */
 public interface SimulatedDevice {
   String name();
   String type();

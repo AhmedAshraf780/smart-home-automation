@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="csrf-token" th:content="${csrfToken}" />
     <title>Smart Home</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
@@ -14,7 +15,9 @@
       </div>
       <div class="userbox">
         <span th:text="${userName}"></span> · <b th:text="${role}"></b> ·
-        <a href="/logout">Logout</a>
+        <form action="/logout" method="post" style="display:inline">
+          <button type="submit" class="secondary">Logout</button>
+        </form>
       </div>
     </header>
     <main>
@@ -38,8 +41,9 @@
             /><button>Add household</button>
           </form>
           <form action="/users" method="post" th:if="${role=='OWNER'}">
-            <h3>Create user</h3>
-            <input name="name" placeholder="Full name" required /><input
+            <h3>Create or add user</h3>
+            <p class="muted">Enter an existing unassigned guest email to add that account, or provide a password to create a new account.</p>
+            <input name="name" placeholder="Full name (for a new account)" /><input
               name="email"
               type="email"
               placeholder="Email"
@@ -48,8 +52,7 @@
               name="password"
               type="password"
               minlength="6"
-              placeholder="Password"
-              required
+              placeholder="Password (only for a new account)"
             /><select name="role" id="newUserRole">
               <option>OWNER</option>
               <option>MEMBER</option>
@@ -144,7 +147,10 @@
               th:value="${r.id}"
               th:text="${r.name}"
             ></option></select
-          ><button>Add device</button>
+          ><select name="householdId" required>
+            <option value="" disabled selected>Select household</option>
+            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
+          </select><button>Add device</button>
         </form>
         <table>
           <tr>
@@ -220,7 +226,7 @@
           </tr>
         </table>
       </section>
-      <section class="panel">
+      <section class="panel" th:if="${role!='GUEST'}">
         <h2>4. Groups & Scenes</h2>
         <div class="columns">
           <form action="/groups" method="post" th:if="${role!='GUEST'}">
@@ -234,7 +240,10 @@
                 th:value="${r.id}"
                 th:text="${r.name}"
               ></option></select
-            ><button>Create group</button>
+            ><select name="householdId" required>
+              <option value="" disabled selected>Select household</option>
+              <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
+            </select><button>Create group</button>
           </form>
           <form action="/groups/add" method="post" th:if="${role!='GUEST'}">
             <h3>Add device to group</h3>
@@ -273,7 +282,10 @@
             <input name="name" placeholder="Scene name" required /><input
               name="description"
               placeholder="Description"
-            /><button>Create scene</button>
+            /><select name="householdId" required>
+              <option value="" disabled selected>Select household</option>
+              <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
+            </select><button>Create scene</button>
           </form>
           <form action="/scenes/add" method="post" th:if="${role!='GUEST'}">
             <h3>Configure scene device</h3>
@@ -333,13 +345,17 @@
           </div>
         </div>
       </section>
-      <section class="panel">
+      <section class="panel" th:if="${role!='GUEST'}">
         <h2>5. Automation & Scheduling</h2>
         <p class="muted">
           Time and temperature rules are checked every 30 seconds. Device events run immediately.
         </p>
         <form action="/rules" method="post" th:if="${role!='GUEST'}">
           <input name="name" placeholder="Rule name" required />
+          <select name="householdId" required>
+            <option value="" disabled selected>Select household</option>
+            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
+          </select>
           <select id="triggerType" aria-label="Trigger type">
             <option value="ALWAYS">Always</option>
             <option value="TIME">Time</option>
@@ -426,11 +442,11 @@
           <form action="/readings" method="post">
             <h3>Record sensor reading</h3>
             <select name="deviceId">
-              <option value="0">No device</option>
               <option
                 th:each="d : ${devices}"
                 th:value="${d.id}"
                 th:text="${d.name}"
+                th:if="${d.type=='SENSOR'}"
               ></option></select
             ><select name="type">
               <option>TEMPERATURE</option>
@@ -450,7 +466,10 @@
               name="name"
               placeholder="Subscription name"
               required
-            /><select name="type">
+            /><select name="householdId" required>
+              <option value="" disabled selected>Select household</option>
+              <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
+            </select><select name="type">
               <option>TEMPERATURE</option>
               <option>MOTION</option>
               <option>POWER</option></select
@@ -522,6 +541,10 @@
           </tr>
         </table>
         <form action="/alerts" method="post" th:if="${role!='GUEST'}">
+          <select name="householdId" required>
+            <option value="" disabled selected>Select household</option>
+            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
+          </select>
           <input
             name="message"
             placeholder="Manual alert message"
@@ -533,7 +556,7 @@
           ><button>Create alert</button>
         </form>
       </section>
-      <section class="panel">
+      <section class="panel" th:if="${role!='GUEST'}">
         <h2>7. Energy Management</h2>
         <p>
           Baseline:
@@ -544,6 +567,10 @@
           <b th:text="${#numbers.formatDecimal(stats.savedKwh,1,2)}"></b> kWh/day
         </p>
         <form action="/energy" method="post" th:if="${role!='GUEST'}">
+          <select name="householdId" required>
+            <option value="" disabled selected>Select household</option>
+            <option th:each="h : ${households}" th:value="${h.id}" th:text="${h.name}"></option>
+          </select>
           <select name="policy">
             <option>COMFORT</option>
             <option>ECO</option>
@@ -577,6 +604,15 @@
       </footer>
     </main>
     <script>
+      const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+      document.querySelectorAll('form[method="post"]').forEach(form => {
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = '_csrf';
+        field.value = csrfToken;
+        form.appendChild(field);
+      });
+
       const role = document.getElementById('newUserRole');
 
       if (role) {

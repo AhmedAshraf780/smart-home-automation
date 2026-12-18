@@ -1,9 +1,17 @@
 package edu.smarthome.patterns.command;
 
-/** Receives a command and asks it to execute. */
 public class Invoker {
 
-  public void run(Action action) {
-    action.execute();
+  private Action command;
+
+  public void setCommand(Action command) {
+    this.command = command;
+  }
+
+  public void executeCommand() {
+    if (command == null) {
+      throw new IllegalStateException("No command was set");
+    }
+    command.execute();
   }
 }

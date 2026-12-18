@@ -1,6 +1,5 @@
 package edu.smarthome.patterns.chain;
 
-/** Carries an alert message and its severity. */
 public class Alert {
 
   private final String message;

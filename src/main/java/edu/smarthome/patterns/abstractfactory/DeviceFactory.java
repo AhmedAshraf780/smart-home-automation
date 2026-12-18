@@ -2,7 +2,6 @@ package edu.smarthome.patterns.abstractfactory;
 
 import edu.smarthome.patterns.common.SimulatedDevice;
 
-/** Abstract factory for a compatible family of smart-home devices. */
 public interface DeviceFactory {
   SimulatedDevice createLight(String name);
   SimulatedDevice createThermostat(String name);

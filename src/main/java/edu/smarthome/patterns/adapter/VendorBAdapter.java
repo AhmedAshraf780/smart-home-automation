@@ -2,7 +2,6 @@ package edu.smarthome.patterns.adapter;
 
 import edu.smarthome.patterns.common.SimulatedDevice;
 
-/** Adapts Vendor B's API and converts Celsius to Fahrenheit. */
 public final class VendorBAdapter implements SimulatedDevice {
 
   private final String name;

@@ -1,9 +1,13 @@
 package edu.smarthome.web;
 
 import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -12,13 +16,16 @@ import org.springframework.web.bind.annotation.*;
 public class HomeController {
 
   private final HomeService service;
+  private final Map<String, Integer> failedLoginAttempts = new ConcurrentHashMap<>();
+  private final Map<String, Long> loginLockedUntil = new ConcurrentHashMap<>();
 
   public HomeController(HomeService service) {
     this.service = service;
   }
 
   @GetMapping("/login")
-  public String loginPage() {
+  public String loginPage(HttpSession session, Model model) {
+    model.addAttribute("csrfToken", session.getAttribute(CsrfProtectionFilter.TOKEN_ATTRIBUTE));
     return "login";
   }
 
@@ -27,17 +34,39 @@ public class HomeController {
     @RequestParam String email,
     @RequestParam String password,
     HttpSession session,
+    HttpServletRequest request,
     Model model
   ) {
-    Map<String, Object> user = service.login(email, password);
-    if (user == null) {
-      model.addAttribute("error", "Email or password is incorrect");
+    String key = request.getRemoteAddr() + ":" + email.trim().toLowerCase(Locale.ROOT);
+    long now = System.currentTimeMillis();
+    Long lockedUntil = loginLockedUntil.get(key);
+    if (lockedUntil != null && lockedUntil > now) {
+      model.addAttribute("error", "Too many attempts. Please try again in a few minutes.");
+      model.addAttribute("csrfToken", session.getAttribute(CsrfProtectionFilter.TOKEN_ATTRIBUTE));
       return "login";
     }
-    session.setAttribute("userId", user.get("id"));
-    session.setAttribute("userName", user.get("name"));
-    session.setAttribute("role", user.get("role"));
-    session.setAttribute("householdId", user.get("household_id"));
+
+    Map<String, Object> user = service.login(email, password);
+    if (user == null) {
+      int attempts = failedLoginAttempts.merge(key, 1, Integer::sum);
+      if (attempts >= 5) {
+        loginLockedUntil.put(key, now + 5 * 60 * 1000L);
+        failedLoginAttempts.remove(key);
+      }
+      model.addAttribute("error", "Email or password is incorrect");
+      model.addAttribute("csrfToken", session.getAttribute(CsrfProtectionFilter.TOKEN_ATTRIBUTE));
+      return "login";
+    }
+
+    failedLoginAttempts.remove(key);
+    loginLockedUntil.remove(key);
+    session.invalidate();
+    HttpSession authenticatedSession = request.getSession(true);
+    authenticatedSession.setAttribute(CsrfProtectionFilter.TOKEN_ATTRIBUTE, UUID.randomUUID().toString());
+    authenticatedSession.setAttribute("userId", user.get("id"));
+    authenticatedSession.setAttribute("userName", user.get("name"));
+    authenticatedSession.setAttribute("role", user.get("role"));
+    authenticatedSession.setAttribute("householdId", user.get("household_id"));
     return "redirect:/";
   }
 
@@ -45,15 +74,14 @@ public class HomeController {
   public String register(
     @RequestParam String name,
     @RequestParam String email,
-    @RequestParam String password,
-    @RequestParam(defaultValue = "0") long householdId
+    @RequestParam String password
   ) {
     String role = service.count("app_users") == 0 ? "OWNER" : "GUEST";
-    service.register(name, email, password, role, householdId);
+    service.register(name, email, password, role, 0L);
     return "redirect:/login";
   }
 
-  @GetMapping("/logout")
+  @PostMapping("/logout")
   public String logout(HttpSession s) {
     s.invalidate();
     return "redirect:/login";
@@ -64,6 +92,7 @@ public class HomeController {
     if (session.getAttribute("userId") == null) {
       return "redirect:/login";
     }
+    model.addAttribute("csrfToken", session.getAttribute(CsrfProtectionFilter.TOKEN_ATTRIBUTE));
     model.addAttribute("userName", session.getAttribute("userName"));
     model.addAttribute("role", session.getAttribute("role"));
     long userId = userId(session);
@@ -74,11 +103,32 @@ public class HomeController {
     String guestRoomIds = service.idsForSql(allowedRooms);
     String guestDeviceIds = service.idsForSql(allowedDevices);
 
+    addDashboardSummary(model, userId, allowedDevices, allowedRooms);
+    addDashboardCollections(model, userId, householdIds, guest, guestRoomIds, guestDeviceIds);
+    return "index";
+  }
+
+  private void addDashboardSummary(
+      Model model,
+      long userId,
+      List<Long> allowedDevices,
+      List<Long> allowedRooms
+  ) {
     Map<String, Object> stats = new HashMap<>(service.dashboard(userId));
     stats.put("activeAlerts", service.userActiveAlerts(userId));
     model.addAttribute("stats", stats);
     model.addAttribute("allowedGuestDevices", allowedDevices);
     model.addAttribute("allowedGuestRooms", allowedRooms);
+  }
+
+  private void addDashboardCollections(
+      Model model,
+      long userId,
+      String householdIds,
+      boolean guest,
+      String guestRoomIds,
+      String guestDeviceIds
+  ) {
     model.addAttribute("households", service.rows(
         "SELECT * FROM households WHERE id IN (" + householdIds + ") ORDER BY id DESC"));
     model.addAttribute("users", service.rows(
@@ -107,11 +157,7 @@ public class HomeController {
         "SELECT * FROM scenes WHERE household_id IN (" + householdIds + ") ORDER BY id DESC"));
     model.addAttribute("history", service.rows(
         "SELECT * FROM automation_history WHERE household_id IN (" + householdIds + ") ORDER BY id DESC LIMIT 10"));
-    model.addAttribute(
-      "subscriptions",
-      service.userSubscriptions(userId)
-    );
-    return "index";
+    model.addAttribute("subscriptions", service.userSubscriptions(userId));
   }
 
   private boolean owner(HttpSession s) {
@@ -144,9 +190,9 @@ public class HomeController {
 
   @PostMapping("/users")
   public String user(
-    @RequestParam String name,
+    @RequestParam(defaultValue = "") String name,
     @RequestParam String email,
-    @RequestParam String password,
+    @RequestParam(defaultValue = "") String password,
     @RequestParam String role,
     @RequestParam(required = false) List<Long> allowedDeviceIds,
     @RequestParam(required = false) List<Long> allowedRoomIds,
@@ -178,13 +224,13 @@ public class HomeController {
     @RequestParam String type,
     @RequestParam String vendor,
     @RequestParam(defaultValue = "0") long roomId,
+    @RequestParam long householdId,
     HttpSession s
   ) {
     if (canManage(s)) {
-      long householdId = roomId == 0 ? service.primaryHouseholdId(userId(s)) :
-          service.householdForRoom(roomId);
-      if (service.canAccessHousehold(userId(s), householdId))
-        service.addDevice(name, type, vendor, roomId, householdId);
+      long selectedHousehold = roomId == 0 ? householdId : service.householdForRoom(roomId);
+      if (selectedHousehold == householdId && service.canAccessHousehold(userId(s), selectedHousehold))
+        service.addDevice(name, type, vendor, roomId, selectedHousehold);
     }
     return "redirect:/";
   }
@@ -246,12 +292,13 @@ public class HomeController {
   public String group(
     @RequestParam String name,
     @RequestParam(defaultValue = "0") long roomId,
+    @RequestParam long householdId,
     HttpSession s
   ) {
     if (canManage(s)) {
-      long householdId = roomId == 0 ? service.primaryHouseholdId(userId(s)) : service.householdForRoom(roomId);
-      if (service.canAccessHousehold(userId(s), householdId))
-        service.createGroup(name, roomId, householdId);
+      long selectedHousehold = roomId == 0 ? householdId : service.householdForRoom(roomId);
+      if (selectedHousehold == householdId && service.canAccessHousehold(userId(s), selectedHousehold))
+        service.createGroup(name, roomId, selectedHousehold);
     }
     return "redirect:/";
   }
@@ -298,10 +345,11 @@ public class HomeController {
   public String scene(
     @RequestParam String name,
     @RequestParam(defaultValue = "") String description,
+    @RequestParam long householdId,
     HttpSession s
   ) {
-    if (canManage(s)) {
-      service.createScene(name, description, service.primaryHouseholdId(userId(s)));
+    if (canManage(s) && service.canAccessHousehold(userId(s), householdId)) {
+      service.createScene(name, description, householdId);
     }
     return "redirect:/";
   }
@@ -333,10 +381,11 @@ public class HomeController {
     @RequestParam String name,
     @RequestParam String condition,
     @RequestParam String action,
+    @RequestParam long householdId,
     HttpSession s
   ) {
-    if (canManage(s)) {
-      service.addRule(name, condition, action, service.primaryHouseholdId(userId(s)));
+    if (canManage(s) && service.canAccessHousehold(userId(s), householdId)) {
+      service.addRule(name, condition, action, householdId);
     }
     return "redirect:/";
   }
@@ -366,9 +415,8 @@ public class HomeController {
   ) {
     if (!signed(s)) return "redirect:/login";
     boolean guestReadingAllowed = !"GUEST".equals(s.getAttribute("role")) ||
-        (deviceId > 0 && service.allowedGuestDevices(userId(s)).contains(deviceId));
-    if (guestReadingAllowed &&
-        (deviceId == 0 || service.canAccessDevice(userId(s), deviceId))) {
+        service.allowedGuestDevices(userId(s)).contains(deviceId);
+    if (deviceId > 0 && guestReadingAllowed && service.canAccessDevice(userId(s), deviceId)) {
       service.addReading(deviceId, type, value);
     }
     return "redirect:/";
@@ -381,11 +429,12 @@ public class HomeController {
     @RequestParam double threshold,
     @RequestParam String comparison,
     @RequestParam String severity,
+    @RequestParam long householdId,
     HttpSession s
   ) {
-    if (canManage(s)) {
+    if (canManage(s) && service.canAccessHousehold(userId(s), householdId)) {
       service.addSubscription(name, type, threshold, comparison, severity,
-          userId(s));
+          userId(s), householdId);
     }
     return "redirect:/";
   }
@@ -394,10 +443,11 @@ public class HomeController {
   public String alert(
     @RequestParam String message,
     @RequestParam String severity,
+    @RequestParam long householdId,
     HttpSession s
   ) {
-    if (canManage(s)) {
-      service.addAlert(message, severity, null, service.primaryHouseholdId(userId(s)));
+    if (canManage(s) && service.canAccessHousehold(userId(s), householdId)) {
+      service.addAlert(message, severity, null, householdId);
     }
     return "redirect:/";
   }
@@ -411,16 +461,16 @@ public class HomeController {
   }
 
   @PostMapping("/energy")
-  public String energy(@RequestParam String policy, HttpSession s) {
-    if (canManage(s)) {
-      service.setPolicyForUser(policy, userId(s));
+  public String energy(@RequestParam String policy, @RequestParam long householdId, HttpSession s) {
+    if (canManage(s) && service.canAccessHousehold(userId(s), householdId)) {
+      service.setPolicyForUser(policy, userId(s), householdId);
     }
     return "redirect:/";
   }
 
   @ExceptionHandler(Exception.class)
   public String error(Exception ex, Model model) {
-    model.addAttribute("message", ex.getMessage());
+    model.addAttribute("message", "The request could not be completed. Please check your input and try again.");
     return "error";
   }
 }

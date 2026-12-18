@@ -1,8 +1,5 @@
 package edu.smarthome.patterns.strategy;
 
-/**
- * Chooses the energy policy requested by the user.
- */
 public class EnergyPolicies {
 
     private EnergyPolicies() {
@@ -17,8 +14,10 @@ public class EnergyPolicies {
             case "AWAY":
                 return new AwayPolicy();
             case "COMFORT":
-            default:
+            case "":
                 return new ComfortPolicy();
+            default:
+                throw new IllegalArgumentException("Unsupported energy policy");
         }
     }
 }

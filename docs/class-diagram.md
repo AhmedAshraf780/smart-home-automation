@@ -39,8 +39,10 @@ classDiagram
     RoomGroup o-- HomeComponent : children
     DeviceLeaf --> SimulatedDevice
     HomeService ..> RoomGroup : room action
-    Action <|.. DevicePowerCommand
-    DevicePowerCommand --> SimulatedDevice : receiver
+    Action <|.. DevicePowerOnCommand
+    Action <|.. DevicePowerOffCommand
+    DevicePowerOnCommand --> SimulatedDevice : receiver
+    DevicePowerOffCommand --> SimulatedDevice : receiver
     Invoker --> Action : executes
     HomeService --> Invoker
     HomeService --> EventSource : activity and device events
@@ -55,18 +57,23 @@ classDiagram
     EnergyPolicy <|.. AwayPolicy
     EnergyPolicies ..> EnergyPolicy : selects
     HomeService ..> EnergyPolicies
-    HomeService ..> EnergyPolicy : apply
-    HomeService ..> EnergyContext : supplies implementation
-    EnergyPolicy ..> EnergyContext
-    class EnergyPolicy {
-      <<interface>>
-      +name()
-      +apply(context)
-    }
-    class EnergyContext {
+    HomeService ..> EnergyContext : creates context
+    EnergyContext o-- EnergyPolicy
+    EnergyContext --> EnergyOperations
+    HomeService ..> EnergyOperations : creates database-backed implementation
+    class EnergyOperations {
       <<interface>>
       +setPowerFactor(factor)
       +turnOffTypes(types)
+    }
+    class EnergyPolicy {
+      <<interface>>
+      +name()
+      +apply(operations)
+    }
+    class EnergyContext {
+      +setPolicy(policy)
+      +applyPolicy()
     }
     Handler <|-- CriticalHandler
     Handler <|-- WarningHandler
@@ -83,18 +90,18 @@ classDiagram
 | Abstract Factory / Creational | Create devices without coupling the service to vendor constructors | DeviceFactory (abstract factory); VendorAFactory and VendorBFactory (concrete factories); SimulatedDevice (product contract); VendorFactories (selector) | Add a light or thermostat from either vendor; later reconstruct its vendor adapter from the stored row | Vendor creation is centralized; clients use a common contract | Adding a new device type requires extending the factory contract and both families |
 | Adapter / Structural | Vendor APIs have incompatible commands and temperature units | SimulatedDevice (target); DeviceAdapter and VendorBAdapter (adapters); VendorPowerDevice and VendorBDevice (adaptees) | Toggle devices; set Vendor B thermostat in Celsius while its SDK uses Fahrenheit | Uniform device operations and isolated conversions | Additional adapter classes and mapping logic per vendor |
 | Composite / Structural | Treat room-wide actions and individual devices uniformly | HomeComponent (component); DeviceLeaf (leaf); RoomGroup (composite) | Turn a room ON using a RoomGroup containing device leaves | One operation traverses the components | Common interface is limited to shared behavior; nested persisted groups still use SQL traversal |
-| Command / Behavioral | Decouple the caller from the device power operation | Action (command interface); DevicePowerCommand (concrete command); Invoker; SimulatedDevice (receiver); HomeService (client) | Toggle a device or change its power during group/scene execution | Encapsulates operation and receiver | Extra objects; no undo stack implemented |
+| Command / Behavioral | Decouple the caller from the device power operation | Action (command interface); DevicePowerOnCommand and DevicePowerOffCommand (concrete commands); Invoker; SimulatedDevice (receiver); HomeService (client) | Toggle a device or change its power during group/scene execution | Encapsulates operation and receiver | Extra objects; no undo stack implemented |
 | Observer / Behavioral | React to device changes without embedding every reaction in the operation | EventSource (subject); Listener (observer); HomeService registers activity and automation listeners | Toggle a device or set it offline; listeners record activity or execute matching event rules | Separates event publication from reactions | Synchronous listeners add latency; nested rule chains require cycle protection |
-| Strategy / Behavioral | Select interchangeable energy policy behaviors | EnergyPolicy (strategy); ComfortPolicy, EcoPolicy, AwayPolicy (concrete strategies); EnergyContext (operations); EnergyPolicies (selector); HomeService (client) | Apply ECO twice; power remains 75% of the original type power; COMFORT restores it; AWAY switches off lights/plugs | Policy logic is delegated, and new strategies can reuse context operations | New policy registration or context operations may still require changes; estimates are not metered |
+| Strategy / Behavioral | Select interchangeable energy policy behaviors | EnergyPolicy (strategy); ComfortPolicy, EcoPolicy, AwayPolicy (concrete strategies); EnergyContext (context); EnergyOperations (operations interface); EnergyPolicies (selector); HomeService (client) | Apply ECO twice; power remains 75% of the original type power; COMFORT restores it; AWAY switches off lights/plugs | Policy logic is delegated, and new strategies can reuse context operations | New policy registration or context operations may still require changes; estimates are not metered |
 | Chain of Responsibility / Behavioral | Route alerts according to severity without one monolithic dispatcher | Alert (request); Handler (base); CriticalHandler, WarningHandler, InfoHandler; HomeService supplies delivery callbacks | Critical private alert reaches subscriber and same-household owners; warnings reach subscriber; INFO is public | Independent severity handlers and extensible routing | Order matters; routing depends on household associations and synchronous persistence |
 
 ## Implementation notes
 
 - `VendorFactories` selects a factory; it is not counted as a separate GoF pattern.
 - `DeviceAdapter` is the Vendor A adapter. Vendor B converts Celsius to Fahrenheit internally and returns Celsius to the application.
-- `RoomGroup` supports child components, but the application uses it for room-wide ON. Database nested groups use recursive SQL.
+- `RoomGroup` supports child components. Room-wide actions and nested database groups build and execute a recursive component tree.
 - The activity and automation event sources use the same Observer implementation; event rules are enabled-only and avoid repeating a rule within a nested event chain.
-- `EnergyPolicy.apply(EnergyContext)` is the actual Strategy operation; savings are calculated from device power.
+- `EnergyPolicy.apply(EnergyOperations)` is the Strategy operation. `EnergyContext` holds the selected policy and delegates to it; `HomeService` supplies the database-backed operations. Savings are calculated from device power.
 - Active alert chain: CriticalHandler -> WarningHandler -> InfoHandler.
 - Household access is enforced separately from the seven GoF patterns: household ownership/membership scopes dashboard queries and resource-changing endpoints. Guest room grants expand to the devices in that room; individual-device grants remain supported.
 - See [demo scenarios](demo-scenarios.md) for manual execution steps and expected results. See [README](../README.md) for limitations and test command.

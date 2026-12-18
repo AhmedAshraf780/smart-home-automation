@@ -30,7 +30,7 @@ The SQL schema uses additive changes and does not delete existing data.
 | Abstract Factory | Creational | DeviceFactory, VendorAFactory, VendorBFactory, VendorFactories |
 | Adapter | Structural | SimulatedDevice, DeviceAdapter, VendorPowerDevice, VendorBAdapter, VendorBDevice |
 | Composite | Structural | HomeComponent, DeviceLeaf, RoomGroup |
-| Command | Behavioral | Action, DevicePowerCommand, Invoker, SimulatedDevice |
+| Command | Behavioral | Action, DevicePowerOnCommand, DevicePowerOffCommand, Invoker, SimulatedDevice |
 | Observer | Behavioral | EventSource, Listener, HomeService |
 | Strategy | Behavioral | EnergyPolicy, EnergyContext, ComfortPolicy, EcoPolicy, AwayPolicy, EnergyPolicies |
 | Chain of Responsibility | Behavioral | Handler, Alert, CriticalHandler, WarningHandler, InfoHandler |
@@ -42,14 +42,14 @@ See [UML and pattern matrix](docs/class-diagram.md) and [runnable scenarios](doc
 With Java 21 configured, run the focused tests (no PostgreSQL needed):
 
 ```powershell
-.\mvnw.cmd '-Dtest=HomeControllerTest,DesignPatternsTest,HomeServiceDeviceEventTest,HomeServiceSubscriptionTest,HomeServiceEnergyPolicyTest' test
+.\mvnw.cmd '-Dtest=HomeControllerTest,DesignPatternsTest,HomeServiceDeviceEventTest,HomeServiceSubscriptionTest,HomeServiceEnergyPolicyTest,CsrfProtectionFilterTest,HomeServiceRegistrationTest' test
 ```
 
-Latest verified non-PostgreSQL run: 31 tests, 0 failures, 0 errors. PostgreSQL integration tests still require DB_PASSWORD and must be run against the smart_home_final test database. The browser walkthrough has not yet been rerun after the household-access changes.
+Latest verified focused non-PostgreSQL run after pattern alignment: 42 tests, 0 failures, 0 errors (including CSRF and public-registration assignment tests). PostgreSQL integration tests require DB_PASSWORD and must be run against the smart_home_final test database. The browser walkthrough has not yet been rerun after the household-access changes.
 
 ## Scope and limitations
 
 - Guests see and control only devices explicitly granted to them or devices in rooms granted by the household owner. Self-registered guests with no household assignment remain unassigned until an owner adds them.
-- Monitoring subscriptions are user-specific but match reading type globally, not a specific sensor. Public alerts remain shared. Critical private alerts additionally reach owner accounts assigned to the subscriber's household.
+- Monitoring subscriptions are user-specific and household-scoped; readings from SENSOR devices in the selected household can trigger them. Public system alerts are visible only within their household. Critical private alerts additionally reach owner accounts assigned to the subscriber's household.
 - Room-wide ON uses Composite; nested database groups are traversed with recursive SQL. Fault details are stored and reported through alerts rather than a dedicated device-table column.
 - Sensor readings remain manually entered; automatic live generation and browser polling are not implemented. Daily energy reports are estimates, not measured consumption; they project current power over 24 hours. Existing historical records are not recalculated. Scheduling supports daily recurring time conditions and temperature conditions.

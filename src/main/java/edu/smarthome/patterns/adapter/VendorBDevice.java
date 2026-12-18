@@ -1,6 +1,5 @@
 package edu.smarthome.patterns.adapter;
 
-/** Simulated Vendor B API, which uses Fahrenheit for temperature. */
 public final class VendorBDevice {
 
   private boolean active;

@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS guest_permissions (
 
 ALTER TABLE smart_devices ADD COLUMN IF NOT EXISTS brightness INTEGER NOT NULL DEFAULT 100;
 ALTER TABLE monitoring_subscriptions ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES app_users(id);
+ALTER TABLE monitoring_subscriptions ADD COLUMN IF NOT EXISTS household_id BIGINT REFERENCES households(id);
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES app_users(id);
 
 -- Household ownership and tenant boundaries.
@@ -180,6 +181,7 @@ CREATE INDEX IF NOT EXISTS idx_devices_household ON smart_devices(household_id);
 CREATE INDEX IF NOT EXISTS idx_rules_household ON automation_rules(household_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_household ON alerts(household_id);
 CREATE INDEX IF NOT EXISTS idx_energy_household_day ON energy_records(household_id, recorded_at);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_household_type ON monitoring_subscriptions(household_id, reading_type);
 
 UPDATE smart_devices SET household_id=(SELECT id FROM households ORDER BY id LIMIT 1)
 WHERE household_id IS NULL AND EXISTS (SELECT 1 FROM households);
@@ -195,5 +197,7 @@ UPDATE device_groups SET household_id=(SELECT id FROM households ORDER BY id LIM
 WHERE household_id IS NULL AND EXISTS (SELECT 1 FROM households);
 
 -- Private alerts follow the recipient's actual household, not an arbitrary default household.
+UPDATE monitoring_subscriptions ms SET household_id=u.household_id
+FROM app_users u WHERE ms.user_id=u.id AND ms.household_id IS NULL;
 UPDATE alerts a SET household_id=u.household_id
 FROM app_users u WHERE a.user_id=u.id;

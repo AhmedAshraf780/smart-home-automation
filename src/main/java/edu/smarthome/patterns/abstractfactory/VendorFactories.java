@@ -1,13 +1,12 @@
 package edu.smarthome.patterns.abstractfactory;
 
-/** Chooses the concrete vendor family. */
 public final class VendorFactories {
 
   private VendorFactories() {}
 
   public static DeviceFactory forVendor(String vendor) {
-    return "Vendor B".equalsIgnoreCase(vendor)
-      ? new VendorBFactory()
-      : new VendorAFactory();
+    if ("Vendor A".equalsIgnoreCase(vendor)) return new VendorAFactory();
+    if ("Vendor B".equalsIgnoreCase(vendor)) return new VendorBFactory();
+    throw new IllegalArgumentException("Unsupported device vendor");
   }
 }
